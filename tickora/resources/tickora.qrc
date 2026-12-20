@@ -1,0 +1,8 @@
+<RCC>
+  <qresource prefix="/">
+    <file>fonts/JetBrainsMono-Regular.ttf</file>
+    <file>fonts/JetBrainsMono-SemiBold.ttf</file>
+    <file>fonts/JetBrainsMono-Bold.ttf</file>
+    <file>icons/tickora.png</file>
+  </qresource>
+</RCC>

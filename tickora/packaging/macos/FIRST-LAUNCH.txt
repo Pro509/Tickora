@@ -1,0 +1,10 @@
+Tickora is free and open source (AGPL-3.0). This test build is not signed by Apple,
+so macOS blocks it the first time. To open it:
+
+1. Drag Tickora into Applications.
+2. Open Tickora once. macOS says it cannot verify the developer. Press Done (not Move to Bin).
+3. Open System Settings > Privacy & Security. Scroll down to "Tickora was blocked".
+4. Press Open Anyway, then enter your Mac password.
+5. Open Tickora again and press Open.
+
+You only do this once. Tickora never trades, has no account and sends no telemetry.

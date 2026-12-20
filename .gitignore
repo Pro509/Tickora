@@ -1,0 +1,13 @@
+# Build output
+build/
+build-*/
+tickora/build/
+tickora/build-*/
+CMakeUserPresets.json
+compile_commands.json
+*.dmg
+.DS_Store
+# Never commit secrets
+.env
+*.pem
+*.p12

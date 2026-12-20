@@ -1,0 +1,1045 @@
+// Tickora — AGPL-3.0
+#include "ui/SettingsTab.h"
+
+#include "ai/Llm.h"
+#include "ai/Mcp.h"
+#include "brokers/Brokers.h"
+#include "core/AppSettings.h"
+#include "core/SecretStore.h"
+#include "core/Theme.h"
+#include "data/MarketData.h"
+#include "data/News.h"
+#include "data/Portfolio.h"
+
+#include <QApplication>
+#include <QCryptographicHash>
+#include <QDesktopServices>
+#include <QInputDialog>
+#include <QMenu>
+#include <QMessageBox>
+#include <QPointer>
+#include <QRandomGenerator>
+#include <QScrollArea>
+#include <QSharedPointer>
+#include <QUrl>
+
+namespace tickora::ui {
+
+static QColor up() { return theme::color(theme::Up); }
+static QColor dim() { return theme::color(theme::TextDim); }
+static QColor acc() { return theme::color(theme::Accent); }
+static QColor down() { return theme::color(theme::Down); }
+
+// ── ConnectEditor ────────────────────────────────────────────────────────────
+
+ConnectEditor::ConnectEditor(QWidget* parent) : Panel("Add", parent) {
+    form_ = new QWidget;
+    formLayout_ = new QVBoxLayout(form_);
+    formLayout_->setContentsMargins(0, 0, 0, 0);
+    formLayout_->setSpacing(12);
+    body()->addWidget(form_);
+    help_ = label("", "note", true);
+    body()->addWidget(help_);
+    test_ = button("Test");
+    result_ = label("", nullptr, true);
+    auto* r1 = new QHBoxLayout;
+    r1->addWidget(test_);
+    r1->addWidget(result_, 1);
+    body()->addLayout(r1);
+    save_ = button("Save & continue", true);
+    cancel_ = button("Cancel");
+    remove_ = button("Remove");
+    link_ = linkButton("Where do I get this?");
+    body()->addWidget(hbox({save_, cancel_, remove_, link_}));
+    connect(cancel_, &QPushButton::clicked, this, [this] {
+        hide();
+        emit closed();
+    });
+    connect(link_, &QPushButton::clicked, this, [this] { QDesktopServices::openUrl(QUrl(helpUrl_)); });
+    connect(test_, &QPushButton::clicked, this, [this] {
+        if (!testFn_)
+            return;
+        result_->setStyleSheet(QString("color: %1;").arg(dim().name()));
+        result_->setText("Testing…");
+        test_->setEnabled(false);
+        QPointer<ConnectEditor> self(this);
+        testFn_(values(), [self](bool ok, QString msg) {
+            if (!self)
+                return;
+            self->test_->setEnabled(true);
+            self->result_->setStyleSheet(QString("color: %1;").arg((ok ? up() : down()).name()));
+            self->result_->setText((ok ? "✓ " : "✗ ") + msg);
+        });
+    });
+    connect(save_, &QPushButton::clicked, this, [this] {
+        if (!saveFn_)
+            return;
+        save_->setEnabled(false);
+        result_->setStyleSheet(QString("color: %1;").arg(dim().name()));
+        result_->setText("Saving…");
+        QPointer<ConnectEditor> self(this);
+        saveFn_(values(), [self](bool ok, QString msg) {
+            if (!self)
+                return;
+            self->save_->setEnabled(true);
+            self->result_->setStyleSheet(QString("color: %1;").arg((ok ? up() : down()).name()));
+            self->result_->setText((ok ? "✓ " : "✗ ") + msg);
+            if (ok) {
+                self->hide();
+                emit self->closed();
+            }
+        });
+    });
+    connect(remove_, &QPushButton::clicked, this, [this] {
+        if (removeFn_)
+            removeFn_();
+        hide();
+        emit closed();
+    });
+    hide();
+}
+
+void ConnectEditor::open(const QString& title, const QString& step, const QVector<EditorField>& fields,
+                         const QString& help, const QString& helpUrl, TestFn test, SaveFn save, const QString& saveText,
+                         std::function<void()> remove) {
+    setTitle(title);
+    setMeta(step);
+    while (auto* item = formLayout_->takeAt(0)) {
+        if (item->widget())
+            item->widget()->deleteLater();
+        delete item;
+    }
+    edits_.clear();
+    for (const auto& f : fields) {
+        auto* l = new QLabel(f.label.toUpper());
+        l->setObjectName("cardLabel");
+        auto* e = new QLineEdit;
+        e->setPlaceholderText(f.placeholder);
+        e->setText(f.value);
+        if (f.secret)
+            e->setEchoMode(QLineEdit::Password);
+        l->setBuddy(e);
+        formLayout_->addWidget(l);
+        formLayout_->addWidget(e);
+        edits_ << qMakePair(f.key, e);
+    }
+    help_->setText(help);
+    help_->setVisible(!help.isEmpty());
+    helpUrl_ = helpUrl;
+    link_->setVisible(!helpUrl.isEmpty());
+    testFn_ = std::move(test);
+    saveFn_ = std::move(save);
+    removeFn_ = std::move(remove);
+    test_->setVisible(bool(testFn_));
+    remove_->setVisible(bool(removeFn_));
+    save_->setText(saveText.toUpper());
+    result_->clear();
+    show();
+    if (!edits_.isEmpty())
+        edits_.first().second->setFocus();
+}
+
+ConnectEditor::Values ConnectEditor::values() const {
+    Values v;
+    for (const auto& p : edits_)
+        v.insert(p.first, p.second->text().trimmed());
+    return v;
+}
+
+// ── SettingsTab ──────────────────────────────────────────────────────────────
+
+SettingsTab::SettingsTab(QWidget* parent) : TabBase(parent) {
+    QWidget* right = nullptr;
+    auto* v = pageLayout(this, "Settings", "Connect your AI, broker and data feeds. Pick one, add details, test, save.",
+                         &right);
+    setup_ = label("", "sub");
+    setup_->setTextFormat(Qt::RichText);
+    right->layout()->addWidget(setup_);
+
+    auto* cards = new QGridLayout;
+    cards->setSpacing(16);
+    cAi_ = new Card("AI engine");
+    cBroker_ = new Card("Broker");
+    cNews_ = new Card("News feeds");
+    cKeys_ = new Card("Key storage");
+    cards->addWidget(cAi_, 0, 0);
+    cards->addWidget(cBroker_, 0, 1);
+    cards->addWidget(cNews_, 0, 2);
+    cards->addWidget(cKeys_, 0, 3);
+    v->addLayout(cards);
+
+    auto* cols = new QHBoxLayout;
+    cols->setSpacing(20);
+    col0_ = new QVBoxLayout;
+    col1_ = new QVBoxLayout;
+    col0_->setSpacing(20);
+    col1_->setSpacing(20);
+    cols->addLayout(col0_, 1);
+    cols->addLayout(col1_, 1);
+    v->addLayout(cols);
+
+    editor_ = new ConnectEditor;
+    connect(editor_, &ConnectEditor::closed, this, [this] {
+        refreshProviders();
+        refreshBrokers();
+        refreshMarketData();
+        refreshMcp();
+        refreshCards();
+        emit configChanged();
+    });
+
+    col0_->addWidget(buildProviders());
+    col0_->addWidget(buildMarketData());
+    col0_->addWidget(buildNews());
+    col0_->addWidget(buildPrivacy());
+    col0_->addStretch();
+    col1_->addWidget(buildBrokers());
+    col1_->addWidget(buildAiSees());
+    col1_->addWidget(buildMcp());
+    col1_->addWidget(buildAbout());
+    col1_->addStretch();
+
+    connect(&McpManager::instance(), &McpManager::toolsChanged, this, &SettingsTab::refreshMcp);
+    connect(&Portfolio::instance(), &Portfolio::changed, this, &SettingsTab::refreshCards);
+}
+
+void SettingsTab::clearGrid(QGridLayout* g) {
+    while (auto* item = g->takeAt(0)) {
+        if (item->widget())
+            item->widget()->deleteLater();
+        delete item;
+    }
+}
+
+void SettingsTab::showEditorAfter(QWidget* panel) {
+    for (auto* col : {col0_, col1_}) {
+        const int i = col->indexOf(panel);
+        if (i >= 0) {
+            col0_->removeWidget(editor_);
+            col1_->removeWidget(editor_);
+            col->insertWidget(i + 1, editor_);
+            return;
+        }
+    }
+}
+
+void SettingsTab::activated() {
+    refreshProviders();
+    for (const auto& p : Llm::providers())
+        if (p.local && (p.id != "custom" || AppSettings::instance().value("ai/base_url/custom").isValid()))
+            detectLocal(p.id);
+    refreshModels();
+    refreshBrokers();
+    refreshMarketData();
+    refreshNews();
+    refreshMcp();
+    refreshCards();
+}
+
+void SettingsTab::refreshCards() {
+    const auto p = Llm::provider(Llm::defaultProvider());
+    const bool aiDone = !p.id.isEmpty() && !Llm::defaultModel().isEmpty();
+    if (aiDone)
+        cAi_->set(dotOn((p.local ? "LOCAL · " : "CLOUD · ") + p.name.toUpper()), up());
+    else
+        cAi_->set(dotOff("NOT SET UP"), acc());
+    QString broker;
+    for (auto* b : Brokers::all())
+        if (b->configured()) {
+            broker = b->name().toUpper() + (b->sessionActive() ? " LINKED" : " · SIGN IN");
+            break;
+        }
+    const bool holdings = !Portfolio::instance().holdings().isEmpty();
+    if (!broker.isEmpty())
+        cBroker_->set(dotOn(broker), broker.endsWith("LINKED") ? up() : acc());
+    else if (holdings)
+        cBroker_->set(dotOn("FILE IMPORT"), up());
+    else
+        cBroker_->set(dotOff("NOT SET UP"), acc());
+    const int feeds = News::activeFeeds().size();
+    cNews_->set(feeds ? dotOn(QString("%1 FEEDS ON").arg(feeds)) : dotOff("NOT SET UP"), feeds ? up() : acc());
+    cKeys_->set(SecretStore::backendName());
+    const int done = int(aiDone) + int(holdings || !broker.isEmpty()) + int(feeds > 0);
+    setup_->setText(QString("SETUP <span style='color:%1;font-weight:700'>%2 / 3</span>").arg(acc().name()).arg(done));
+}
+
+// ── AI providers ─────────────────────────────────────────────────────────────
+
+Panel* SettingsTab::buildProviders() {
+    auto* p = new Panel("AI engine · providers");
+    p->setMeta("6 CLOUD · 3 LOCAL");
+    auto* gw = new QWidget;
+    provGrid_ = new QGridLayout(gw);
+    provGrid_->setContentsMargins(0, 0, 0, 0);
+    provGrid_->setHorizontalSpacing(16);
+    provGrid_->setVerticalSpacing(10);
+    provGrid_->setColumnStretch(0, 3);
+    provGrid_->setColumnStretch(2, 3);
+    p->body()->addWidget(gw);
+    auto* l = new QLabel("DEFAULT MODEL");
+    l->setObjectName("cardLabel");
+    defaultModel_ = new QComboBox;
+    defaultModel_->setMinimumWidth(260);
+    auto* reload = button("Reload");
+    auto* row = new QHBoxLayout;
+    row->addWidget(l);
+    row->addWidget(defaultModel_, 1);
+    row->addWidget(reload);
+    p->body()->addLayout(row);
+    p->body()->addWidget(label("“tools ✓” marks models that can read your portfolio, quotes and news. Small local models "
+                               "without it can still chat. A tested default: qwen2.5:7b or llama3.1:8b in Ollama.",
+                               "note", true));
+    connect(reload, &QPushButton::clicked, this, &SettingsTab::activated);
+    connect(defaultModel_, &QComboBox::activated, this, [this](int i) {
+        const QStringList pm = defaultModel_->itemData(i).toStringList();
+        if (pm.size() != 2)
+            return;
+        AppSettings::instance().setValue(keys::kDefaultProvider, pm[0]);
+        AppSettings::instance().setValue(keys::kDefaultModel, pm[1]);
+        refreshCards();
+        emit configChanged();
+    });
+    refreshProviders();
+    return p;
+}
+
+void SettingsTab::refreshProviders() {
+    clearGrid(provGrid_);
+    int r = 0;
+    for (const char* h : {"PROVIDER", "RUNS", "STATUS", ""}) {
+        auto* x = label(h, "cardLabel");
+        provGrid_->addWidget(x, 0, r++);
+    }
+    r = 1;
+    for (const auto& p : Llm::providers()) {
+        provGrid_->addWidget(label(p.name, nullptr), r, 0);
+        provGrid_->addWidget(label(p.local ? "LOCAL" : "CLOUD", "mid"), r, 1);
+        QString status;
+        QColor color = dim();
+        QPushButton* btn;
+        if (p.local) {
+            const bool customUnset = p.id == "custom" && !AppSettings::instance().value("ai/base_url/custom").isValid();
+            status = customUnset ? dotOff("NOT SET UP") : localStatus_.value(p.id, dotOff("NOT CHECKED"));
+            if (status.startsWith("●"))
+                color = up();
+            btn = button(customUnset ? "Set up" : "Check");
+            connect(btn, &QPushButton::clicked, this, [this, id = p.id, customUnset] {
+                if (customUnset)
+                    editProvider(id);
+                else
+                    detectLocal(id);
+            });
+            auto* addr = button("Address");
+            connect(addr, &QPushButton::clicked, this, [this, id = p.id] { editProvider(id); });
+            if (!customUnset)
+                provGrid_->addWidget(hbox({btn, addr}, 8, false), r, 3);
+            else
+                provGrid_->addWidget(btn, r, 3);
+        } else {
+            const bool has = !Llm::apiKey(p.id).isEmpty();
+            status = has ? dotOn("KEY SAVED") : dotOff("NO KEY");
+            if (has)
+                color = up();
+            btn = button(has ? "Edit" : "Add");
+            connect(btn, &QPushButton::clicked, this, [this, id = p.id] { editProvider(id); });
+            provGrid_->addWidget(btn, r, 3);
+        }
+        if (Llm::defaultProvider() == p.id)
+            status += "  · DEFAULT";
+        provGrid_->addWidget(statusLabel(status, color), r, 2);
+        ++r;
+    }
+}
+
+void SettingsTab::detectLocal(const QString& id) {
+    localStatus_[id] = dotOff("CHECKING…");
+    refreshProviders();
+    Llm::instance().listModels(id, this, [this, id](bool ok, const QVector<ModelInfo>& models, const QString& err) {
+        AppSettings::instance().setValue("ai/local_ok/" + id, ok && !models.isEmpty());
+        if (ok)
+            localStatus_[id] = models.isEmpty() ? dotOn("FOUND · NO MODELS") : dotOn(QString("FOUND · %1 MODELS").arg(models.size()));
+        else
+            localStatus_[id] = dotOff(err.contains("refused") || err.contains("Timed") ? "NOT RUNNING" : err.toUpper().left(40));
+        refreshProviders();
+        refreshModels();
+    });
+}
+
+void SettingsTab::refreshModels() {
+    // Collect models from every usable provider, then rebuild the combo once.
+    auto list = QSharedPointer<QVector<QPair<QString, ModelInfo>>>::create();
+    QStringList ids;
+    for (const auto& p : Llm::providers())
+        if (Llm::isConfigured(p.id))
+            ids << p.id;
+    const QString curP = Llm::defaultProvider(), curM = Llm::defaultModel();
+    auto finish = [this, list, curP, curM] {
+        defaultModel_->clear();
+        int sel = -1;
+        for (const auto& [pid, m] : *list) {
+            const QString text = QString("%1 · %2%3").arg(Llm::provider(pid).name, m.id, m.tools ? " · tools ✓" : "");
+            defaultModel_->addItem(text, QStringList{pid, m.id});
+            if (pid == curP && m.id == curM)
+                sel = defaultModel_->count() - 1;
+        }
+        if (defaultModel_->count() == 0) {
+            defaultModel_->addItem("No models yet: start Ollama or LM Studio, or add a cloud key");
+            defaultModel_->setEnabled(false);
+        } else {
+            defaultModel_->setEnabled(true);
+            if (sel < 0 && !curM.isEmpty()) {
+                defaultModel_->insertItem(0, QString("%1 · %2 (not reachable now)").arg(Llm::provider(curP).name, curM),
+                                          QStringList{curP, curM});
+                sel = 0;
+            }
+            if (sel < 0) {
+                // Nothing chosen yet: pick the first model that supports tools.
+                for (int i = 0; i < defaultModel_->count(); ++i)
+                    if (defaultModel_->itemText(i).contains("tools ✓")) {
+                        sel = i;
+                        break;
+                    }
+                if (sel < 0)
+                    sel = 0;
+                const QStringList pm = defaultModel_->itemData(sel).toStringList();
+                AppSettings::instance().setValue(keys::kDefaultProvider, pm[0]);
+                AppSettings::instance().setValue(keys::kDefaultModel, pm[1]);
+                emit configChanged();
+            }
+            defaultModel_->setCurrentIndex(sel);
+        }
+        refreshCards();
+        refreshProviders();
+    };
+    if (ids.isEmpty()) {
+        finish();
+        return;
+    }
+    auto left = QSharedPointer<int>::create(ids.size());
+    for (const auto& id : ids) {
+        Llm::instance().listModels(id, this, [list, left, id, finish](bool ok, const QVector<ModelInfo>& models, const QString&) {
+            if (ok)
+                for (const auto& m : models)
+                    list->push_back({id, m});
+            if (--*left == 0)
+                finish();
+        });
+    }
+}
+
+void SettingsTab::editProvider(const QString& id) {
+    const auto p = Llm::provider(id);
+    showEditorAfter(provGrid_->parentWidget()->parentWidget()->parentWidget());
+    if (p.local) {
+        const QString cur = AppSettings::instance().str("ai/base_url/" + id, p.baseUrl);
+        editor_->open(
+            "Local server · " + p.name, "ADDRESS",
+            {{"url", "Address", p.baseUrl, cur, false}},
+            "Any server that speaks the OpenAI chat API on this computer or your network, e.g. llama.cpp, vLLM, Jan.",
+            p.keyUrl,
+            [id](const ConnectEditor::Values& v, std::function<void(bool, QString)> done) {
+                const QString old = AppSettings::instance().str("ai/base_url/" + id);
+                AppSettings::instance().setValue("ai/base_url/" + id, v.value("url"));
+                Llm::instance().listModels(id, nullptr, [id, old, done](bool ok, const QVector<ModelInfo>& m, const QString& err) {
+                    if (old.isEmpty())
+                        AppSettings::instance().remove("ai/base_url/" + id);
+                    else
+                        AppSettings::instance().setValue("ai/base_url/" + id, old);
+                    done(ok, ok ? QString("Works: %1 models available").arg(m.size()) : err);
+                });
+            },
+            [this, id](const ConnectEditor::Values& v, std::function<void(bool, QString)> done) {
+                AppSettings::instance().setValue("ai/base_url/" + id, v.value("url"));
+                detectLocal(id);
+                done(true, "Saved");
+            },
+            "Save", id == "custom" ? std::function<void()>([id] {
+                AppSettings::instance().remove("ai/base_url/" + id);
+                AppSettings::instance().remove("ai/local_ok/" + id);
+            }) : std::function<void()>());
+        return;
+    }
+    const bool has = !Llm::apiKey(id).isEmpty();
+    editor_->open(
+        "Add provider · " + p.name, has ? "EDIT KEY" : "STEP 2 / 3",
+        {{"key", "API key", has ? "Saved. Paste a new key to replace it" : "Paste key", QString(), true}},
+        "The key is kept in " + SecretStore::backendName().toLower() + " and sent only to " + p.name + ".", p.keyUrl,
+        [id](const ConnectEditor::Values& v, std::function<void(bool, QString)> done) {
+            const QString key = v.value("key");
+            Llm::instance().listModels(id, nullptr, [done](bool ok, const QVector<ModelInfo>& m, const QString& err) {
+                done(ok, ok ? QString("Works · key can reach %1 models").arg(m.size()) : err);
+            }, key);
+        },
+        [this, id, has](const ConnectEditor::Values& v, std::function<void(bool, QString)> done) {
+            const QString key = v.value("key");
+            if (key.isEmpty()) {
+                done(has, has ? "Kept the saved key" : "Paste a key first");
+                return;
+            }
+            Llm::instance().listModels(id, this, [this, id, key, done](bool ok, const QVector<ModelInfo>&, const QString& err) {
+                if (!ok) {
+                    done(false, "Not saved: " + err);
+                    return;
+                }
+                Llm::setApiKey(id, key);
+                refreshModels();
+                done(true, "Saved");
+            }, key);
+        },
+        "Save & continue", has ? std::function<void()>([this, id] {
+            Llm::setApiKey(id, QString());
+            if (Llm::defaultProvider() == id) {
+                AppSettings::instance().remove(keys::kDefaultProvider);
+                AppSettings::instance().remove(keys::kDefaultModel);
+            }
+            refreshModels();
+        }) : std::function<void()>());
+}
+
+// ── Brokers ──────────────────────────────────────────────────────────────────
+
+Panel* SettingsTab::buildBrokers() {
+    auto* p = new Panel("Brokers · accounts");
+    p->setMeta("IMPORT ONLY");
+    auto* gw = new QWidget;
+    brokerGrid_ = new QGridLayout(gw);
+    brokerGrid_->setContentsMargins(0, 0, 0, 0);
+    brokerGrid_->setHorizontalSpacing(16);
+    brokerGrid_->setVerticalSpacing(10);
+    brokerGrid_->setColumnStretch(0, 2);
+    brokerGrid_->setColumnStretch(2, 3);
+    p->body()->addWidget(gw);
+    p->body()->addWidget(label("Indian broker sign-ins end each day. One click signs you back in.", "note", true));
+    auto* add = button("+ Add broker");
+    auto* file = button("Import holdings file");
+    p->body()->addWidget(hbox({add, file}));
+    p->body()->addWidget(label(Brokers::readOnlyNotice(), "note", true));
+    connect(add, &QPushButton::clicked, this, [this, add] {
+        QMenu m;
+        for (auto* b : Brokers::all())
+            m.addAction(b->name(), this, [this, id = b->id()] { editBroker(id); });
+        m.exec(add->mapToGlobal(QPoint(0, add->height())));
+    });
+    connect(file, &QPushButton::clicked, this, [this] {
+        emit importFileRequested();
+    });
+    refreshBrokers();
+    return p;
+}
+
+void SettingsTab::refreshBrokers() {
+    clearGrid(brokerGrid_);
+    int c = 0;
+    for (const char* h : {"BROKER", "CLIENT", "STATUS", ""})
+        brokerGrid_->addWidget(label(h, "cardLabel"), 0, c++);
+    int r = 1;
+    for (auto* b : Brokers::all()) {
+        if (!b->configured())
+            continue;
+        brokerGrid_->addWidget(label(b->name()), r, 0);
+        brokerGrid_->addWidget(label(b->clientLabel(), "mid"), r, 1);
+        QString status;
+        QColor color;
+        const QDateTime last = QDateTime::fromString(b->lastSync(), Qt::ISODate);
+        if (b->sessionActive()) {
+            status = dotOn(last.isValid() ? "SYNCED " + ago(last) : "SIGNED IN");
+            color = up();
+        } else {
+            status = dotOn("SESSION ENDED");
+            color = down();
+        }
+        brokerGrid_->addWidget(statusLabel(status, color), r, 2);
+        auto* act = b->sessionActive() ? button("Sync") : button("Sign in", true);
+        auto* edit = button("Edit");
+        connect(edit, &QPushButton::clicked, this, [this, id = b->id()] { editBroker(id); });
+        connect(act, &QPushButton::clicked, this, [this, b, act] {
+            act->setEnabled(false);
+            auto fetch = [this, b] {
+                b->fetchHoldings([this, b](const QVector<Holding>& list, const QString& err) {
+                    if (err.isEmpty())
+                        Portfolio::instance().replaceSource(b->id(), list);
+                    else
+                        QMessageBox::warning(this, b->name(), err);
+                    Portfolio::instance().refreshPrices();
+                    refreshBrokers();
+                    refreshCards();
+                });
+            };
+            if (b->sessionActive())
+                fetch();
+            else
+                b->signIn([this, b, fetch](bool ok, const QString& msg) {
+                    if (ok)
+                        fetch();
+                    else {
+                        QMessageBox::warning(this, b->name(), msg);
+                        refreshBrokers();
+                    }
+                });
+        });
+        brokerGrid_->addWidget(hbox({act, edit}, 8, false), r, 3);
+        ++r;
+    }
+    if (r == 1)
+        brokerGrid_->addWidget(label("No broker connected yet.", "note"), 1, 0, 1, 4);
+}
+
+void SettingsTab::editBroker(const QString& id) {
+    auto* b = Brokers::byId(id);
+    if (!b)
+        return;
+    QWidget* panel = brokerGrid_->parentWidget()->parentWidget()->parentWidget();
+    showEditorAfter(panel);
+    QVector<EditorField> fields;
+    for (const auto& f : b->fields()) {
+        const QString cur = b->field(f.key);
+        fields.push_back({f.key, f.label, f.secret && !cur.isEmpty() ? "Saved. Type to replace" : f.placeholder,
+                          f.secret ? QString() : cur, f.secret});
+    }
+    editor_->open(
+        "Add broker · " + b->name(), b->usesBrowser() ? "SIGNS IN ON THE BROKER'S PAGE" : "IMPORT ONLY", fields,
+        b->help() + (b->usesBrowser() ? "\nSign-in opens " + b->name() + "'s own page in your browser." : QString()),
+        b->helpUrl(), {},
+        [this, b](const ConnectEditor::Values& v, std::function<void(bool, QString)> done) {
+            for (auto it = v.begin(); it != v.end(); ++it)
+                if (!it.value().isEmpty())
+                    b->setField(it.key(), it.value());
+            if (!b->configured()) {
+                done(false, "Fill in every detail");
+                return;
+            }
+            b->signIn([this, b, done](bool ok, const QString& msg) {
+                if (!ok) {
+                    done(false, msg);
+                    refreshBrokers();
+                    return;
+                }
+                b->fetchHoldings([this, b, done, msg](const QVector<Holding>& list, const QString& err) {
+                    if (err.isEmpty()) {
+                        Portfolio::instance().replaceSource(b->id(), list);
+                        Portfolio::instance().refreshPrices();
+                        done(true, QString("%1 · imported %2 holdings").arg(msg).arg(list.size()));
+                    } else
+                        done(false, msg + ", but holdings failed: " + err);
+                    refreshBrokers();
+                });
+            });
+        },
+        b->usesBrowser() ? "Save & sign in" : "Save & import",
+        b->configured() ? std::function<void()>([this, b] {
+            b->forget();
+            refreshBrokers();
+        }) : std::function<void()>());
+}
+
+// ── Market data ──────────────────────────────────────────────────────────────
+
+Panel* SettingsTab::buildMarketData() {
+    auto* p = new Panel("Market data");
+    auto* gw = new QWidget;
+    dataGrid_ = new QGridLayout(gw);
+    dataGrid_->setContentsMargins(0, 0, 0, 0);
+    dataGrid_->setHorizontalSpacing(16);
+    dataGrid_->setVerticalSpacing(10);
+    dataGrid_->setColumnStretch(0, 2);
+    dataGrid_->setColumnStretch(2, 2);
+    p->body()->addWidget(gw);
+    p->body()->addWidget(label("The free feed covers NSE, BSE, US and global markets with a delay of about 15 minutes. "
+                               "Keys are optional and are checked with TEST.",
+                               "note", true));
+    refreshMarketData();
+    return p;
+}
+
+void SettingsTab::refreshMarketData() {
+    clearGrid(dataGrid_);
+    int r = 0;
+    dataGrid_->addWidget(label("Free feed"), r, 0);
+    dataGrid_->addWidget(label("NSE · BSE · US", "mid"), r, 1);
+    dataGrid_->addWidget(statusLabel(dataStatus_.value("free", dotOn("ON · DELAYED")),
+                                     dataStatus_.value("free").contains("✗") ? down() : up()),
+                         r, 2);
+    auto* t = button("Test");
+    connect(t, &QPushButton::clicked, this, [this] {
+        dataStatus_["free"] = "TESTING…";
+        refreshMarketData();
+        MarketData::instance().testFree(this, [this](bool ok, QString msg) {
+            dataStatus_["free"] = (ok ? "● " : "✗ ") + msg.toUpper().left(42);
+            refreshMarketData();
+        });
+    });
+    dataGrid_->addWidget(t, r, 3);
+    for (const auto& s : MarketData::optionalSources()) {
+        ++r;
+        const bool has = SecretStore::has("data/" + s.id);
+        dataGrid_->addWidget(label(s.name), r, 0);
+        dataGrid_->addWidget(label("API KEY", "mid"), r, 1);
+        dataGrid_->addWidget(statusLabel(has ? dotOn("KEY SAVED") : dotOff("OFF"), has ? up() : dim()), r, 2);
+        auto* b = button(has ? "Edit" : "Add");
+        connect(b, &QPushButton::clicked, this, [this, id = s.id] { editDataSource(id); });
+        dataGrid_->addWidget(b, r, 3);
+    }
+}
+
+void SettingsTab::editDataSource(const QString& id) {
+    DataSource src;
+    for (const auto& s : MarketData::optionalSources())
+        if (s.id == id)
+            src = s;
+    showEditorAfter(dataGrid_->parentWidget()->parentWidget()->parentWidget());
+    const bool has = SecretStore::has("data/" + id);
+    editor_->open(
+        "Market data · " + src.name, "OPTIONAL KEY",
+        {{"key", "API key", has ? "Saved. Paste a new key to replace it" : "Paste key", QString(), true}}, src.keyHint,
+        src.docsUrl,
+        [this, id](const ConnectEditor::Values& v, std::function<void(bool, QString)> done) {
+            const QString key = v.value("key").isEmpty() ? SecretStore::get("data/" + id) : v.value("key");
+            MarketData::instance().testSource(id, key, this, done);
+        },
+        [id](const ConnectEditor::Values& v, std::function<void(bool, QString)> done) {
+            if (!v.value("key").isEmpty())
+                SecretStore::set("data/" + id, v.value("key"));
+            done(true, "Saved");
+        },
+        "Save", has ? std::function<void()>([id] { SecretStore::remove("data/" + id); }) : std::function<void()>());
+}
+
+// ── What the AI can see ──────────────────────────────────────────────────────
+
+Panel* SettingsTab::buildAiSees() {
+    auto* p = new Panel("What the AI can see");
+    p->setMeta("ONLY WHAT YOU TICK", up());
+    struct Item {
+        const char* key;
+        const char* text;
+        bool def;
+    };
+    for (const Item& it : {Item{keys::kSeeHoldings, "Holdings", true}, Item{keys::kSeeWatchlist, "Watchlist", true},
+                           Item{keys::kSeeTransactions, "Order and transaction history", false}}) {
+        auto* c = new QCheckBox(it.text);
+        c->setChecked(AppSettings::instance().flag(it.key, it.def));
+        connect(c, &QCheckBox::toggled, this, [this, k = QString(it.key)](bool on) {
+            AppSettings::instance().setValue(k, on);
+            emit configChanged();
+        });
+        p->body()->addWidget(c);
+    }
+    aiNote_ = label("With a cloud AI as default, ticked data is sent to that company when the AI uses it. With a local "
+                    "model it stays on this computer.",
+                    "note", true);
+    p->body()->addWidget(aiNote_);
+    return p;
+}
+
+// ── News feeds ───────────────────────────────────────────────────────────────
+
+Panel* SettingsTab::buildNews() {
+    auto* p = new Panel("News feeds");
+    const QStringList on = AppSettings::instance().value(keys::kNewsPresets, QStringList{"india"}).toStringList();
+    for (const auto& preset : News::presets()) {
+        auto* c = new QCheckBox(preset.name + "\n" + preset.description);
+        c->setChecked(on.contains(preset.id));
+        c->setProperty("preset", preset.id);
+        connect(c, &QCheckBox::toggled, this, [this] {
+            QStringList ids;
+            for (auto* x : presetChecks_)
+                if (x->isChecked())
+                    ids << x->property("preset").toString();
+            AppSettings::instance().setValue(keys::kNewsPresets, ids);
+            refreshCards();
+            emit configChanged();
+        });
+        presetChecks_ << c;
+        p->body()->addWidget(c);
+    }
+    auto* gw = new QWidget;
+    customFeeds_ = new QGridLayout(gw);
+    customFeeds_->setContentsMargins(0, 0, 0, 0);
+    customFeeds_->setColumnStretch(0, 1);
+    p->body()->addWidget(gw);
+    auto* l = label("ADD RSS FEED", "cardLabel");
+    feedUrl_ = new QLineEdit;
+    feedUrl_->setPlaceholderText("https://");
+    auto* test = button("Test");
+    auto* add = button("Add");
+    feedResult_ = label("", nullptr, true);
+    p->body()->addWidget(l);
+    auto* row = new QHBoxLayout;
+    row->addWidget(feedUrl_, 1);
+    row->addWidget(test);
+    row->addWidget(add);
+    p->body()->addLayout(row);
+    p->body()->addWidget(feedResult_);
+    connect(test, &QPushButton::clicked, this, [this] {
+        feedResult_->setText("Testing…");
+        News::instance().testFeed(feedUrl_->text(), this, [this](bool ok, QString msg) {
+            feedResult_->setStyleSheet(QString("color: %1;").arg((ok ? up() : down()).name()));
+            feedResult_->setText((ok ? "✓ " : "✗ ") + msg);
+        });
+    });
+    connect(add, &QPushButton::clicked, this, [this] {
+        const QString url = feedUrl_->text().trimmed();
+        News::instance().testFeed(url, this, [this, url](bool ok, QString msg) {
+            if (!ok) {
+                feedResult_->setStyleSheet(QString("color: %1;").arg(down().name()));
+                feedResult_->setText("✗ Not added: " + msg);
+                return;
+            }
+            auto arr = AppSettings::instance().jsonArray(keys::kNewsCustom);
+            arr << QJsonObject{{"url", url}, {"enabled", true}};
+            AppSettings::instance().setJsonArray(keys::kNewsCustom, arr);
+            feedUrl_->clear();
+            feedResult_->setStyleSheet(QString("color: %1;").arg(up().name()));
+            feedResult_->setText("✓ Added · " + msg);
+            refreshNews();
+            refreshCards();
+        });
+    });
+    refreshNews();
+    return p;
+}
+
+void SettingsTab::refreshNews() {
+    clearGrid(customFeeds_);
+    const auto arr = AppSettings::instance().jsonArray(keys::kNewsCustom);
+    for (int i = 0; i < arr.size(); ++i) {
+        const QString url = arr[i].toObject().value("url").toString();
+        auto* l = label(QUrl(url).host() + QUrl(url).path(), "mid");
+        l->setToolTip(url);
+        customFeeds_->addWidget(l, i, 0);
+        auto* rm = button("Remove");
+        connect(rm, &QPushButton::clicked, this, [this, i] {
+            auto a = AppSettings::instance().jsonArray(keys::kNewsCustom);
+            a.removeAt(i);
+            AppSettings::instance().setJsonArray(keys::kNewsCustom, a);
+            refreshNews();
+            refreshCards();
+        });
+        customFeeds_->addWidget(rm, i, 1);
+    }
+}
+
+// ── MCP ──────────────────────────────────────────────────────────────────────
+
+Panel* SettingsTab::buildMcp() {
+    auto* p = new Panel("AI tools · MCP servers");
+    auto* sw = new QWidget;
+    mcpServers_ = new QGridLayout(sw);
+    mcpServers_->setContentsMargins(0, 0, 0, 0);
+    mcpServers_->setHorizontalSpacing(16);
+    mcpServers_->setColumnStretch(0, 2);
+    mcpServers_->setColumnStretch(1, 3);
+    p->body()->addWidget(sw);
+    auto* tw = new QWidget;
+    mcpTools_ = new QGridLayout(tw);
+    mcpTools_->setContentsMargins(0, 0, 0, 0);
+    mcpTools_->setHorizontalSpacing(16);
+    mcpTools_->setVerticalSpacing(8);
+    mcpTools_->setColumnStretch(0, 3);
+    p->body()->addWidget(tw);
+    auto* web = button("+ Web address");
+    auto* local = button("+ Local program");
+    p->body()->addWidget(hbox({web, local}));
+    p->body()->addWidget(label("Only tools that read are offered to the AI. Any tool that could place an order, move "
+                               "money or change data is blocked and cannot be switched on.",
+                               "note", true));
+    connect(web, &QPushButton::clicked, this, [this] { editMcp("http"); });
+    connect(local, &QPushButton::clicked, this, [this] { editMcp("stdio"); });
+    refreshMcp();
+    return p;
+}
+
+void SettingsTab::refreshMcp() {
+    clearGrid(mcpServers_);
+    clearGrid(mcpTools_);
+    const auto servers = McpManager::instance().servers();
+    int r = 0;
+    for (const auto& s : servers) {
+        mcpServers_->addWidget(label(s.name), r, 0);
+        const QString st = McpManager::connectionState(s.id);
+        mcpServers_->addWidget(statusLabel(st.left(48), st.startsWith("CONNECTED") ? up() : st.startsWith("ERROR") ? down() : dim()), r, 1);
+        auto* e = button("Edit");
+        connect(e, &QPushButton::clicked, this, [this, s] { editMcp(s.type, s.id); });
+        mcpServers_->addWidget(e, r, 2);
+        ++r;
+    }
+    if (servers.isEmpty()) {
+        mcpServers_->addWidget(label("No MCP servers added. Built-in tools (holdings, quotes, news) are always "
+                                     "available to the AI.",
+                                     "note", true),
+                               0, 0, 1, 3);
+        return;
+    }
+    const auto& tools = McpManager::instance().tools();
+    int c = 0;
+    for (const char* h : {"TOOL", "SERVER", "PERMISSION", ""})
+        mcpTools_->addWidget(label(h, "cardLabel"), 0, c++);
+    r = 1;
+    for (const auto& t : tools) {
+        auto* n = label(t.plainName());
+        n->setToolTip(t.name + "\n" + t.description.left(300));
+        mcpTools_->addWidget(n, r, 0);
+        mcpTools_->addWidget(label(t.serverName, "mid"), r, 1);
+        if (t.permission == ToolPermission::Blocked) {
+            mcpTools_->addWidget(statusLabel(t.blockReason, down()), r, 2);
+        } else {
+            const bool on = t.permission == ToolPermission::Allowed;
+            mcpTools_->addWidget(statusLabel(on ? "AI MAY USE" : "OFF", on ? up() : dim()), r, 2);
+            auto* cb = new QCheckBox;
+            cb->setChecked(on);
+            cb->setAccessibleName("Allow " + t.plainName());
+            connect(cb, &QCheckBox::toggled, this, [sid = t.serverId, name = t.name](bool v) {
+                McpManager::instance().setToolEnabled(sid, name, v);
+            });
+            mcpTools_->addWidget(cb, r, 3);
+        }
+        ++r;
+    }
+}
+
+void SettingsTab::editMcp(const QString& type, const QString& id) {
+    McpServerConfig cfg;
+    for (const auto& s : McpManager::instance().servers())
+        if (s.id == id)
+            cfg = s;
+    cfg.type = type;
+    showEditorAfter(mcpServers_->parentWidget()->parentWidget()->parentWidget());
+    QVector<EditorField> fields{{"name", "Name", "e.g. Kite", cfg.name, false}};
+    if (type == "http") {
+        fields.push_back({"url", "Web address", "https://…/mcp", cfg.url, false});
+        fields.push_back({"token", "Access token (optional)",
+                          SecretStore::has("mcp/" + id + "/token") ? "Saved. Type to replace" : "Bearer token, if the server needs one",
+                          QString(), true});
+    } else {
+        fields.push_back({"command", "Program", "e.g. npx or uvx or /path/to/server", cfg.command, false});
+        fields.push_back({"args", "Arguments", "e.g. -y @modelcontextprotocol/server-filesystem ~/Documents", cfg.args, false});
+    }
+    auto build = [type, cfg](const ConnectEditor::Values& v) {
+        McpServerConfig c = cfg;
+        c.type = type;
+        c.name = v.value("name").isEmpty() ? (type == "http" ? QUrl(v.value("url")).host() : v.value("command")) : v.value("name");
+        c.url = v.value("url");
+        c.command = v.value("command");
+        c.args = v.value("args");
+        return c;
+    };
+    editor_->open(
+        type == "http" ? "Add MCP server · web address" : "Add MCP server · local program", "READ-ONLY TOOLS", fields,
+        type == "http" ? "Streamable HTTP MCP servers. Servers that need a browser sign-in (OAuth) are not supported yet; "
+                         "use one that accepts an access token."
+                       : "Tickora starts the program and talks to it over standard input/output.",
+        "https://modelcontextprotocol.io/examples",
+        [this, build](const ConnectEditor::Values& v, std::function<void(bool, QString)> done) {
+            auto c = build(v);
+            if (c.id.isEmpty())
+                c.id = "test" + QString::number(QRandomGenerator::global()->bounded(100000));
+            if (c.type == "http" && !v.value("token").isEmpty())
+                SecretStore::set("mcp/" + c.id + "/token", v.value("token"));
+            McpManager::instance().test(c, this, [done, c, v](bool ok, QString msg) {
+                if (c.id.startsWith("test"))
+                    SecretStore::remove("mcp/" + c.id + "/token");
+                done(ok, msg);
+            });
+        },
+        [build](const ConnectEditor::Values& v, std::function<void(bool, QString)> done) {
+            auto c = build(v);
+            if (c.type == "http" && !QUrl(c.url).isValid()) {
+                done(false, "Enter the server's web address");
+                return;
+            }
+            if (c.type == "stdio" && c.command.isEmpty()) {
+                done(false, "Enter the program to run");
+                return;
+            }
+            McpManager::instance().saveServer(c);
+            // saveServer assigns an id for new servers; find it to store the token.
+            for (const auto& s : McpManager::instance().servers())
+                if (s.name == c.name && s.url == c.url && s.command == c.command && !v.value("token").isEmpty())
+                    SecretStore::set("mcp/" + s.id + "/token", v.value("token"));
+            McpManager::instance().refresh();
+            done(true, "Saved · connecting");
+        },
+        "Save", id.isEmpty() ? std::function<void()>() : std::function<void()>([id] { McpManager::instance().removeServer(id); }));
+}
+
+// ── Privacy, appearance, about ───────────────────────────────────────────────
+
+Panel* SettingsTab::buildPrivacy() {
+    auto* p = new Panel("Privacy and appearance");
+    auto& s = AppSettings::instance();
+    auto addCombo = [&](const QString& title, const QStringList& labels, const QStringList& values, const char* key,
+                        const QString& def, bool restart) {
+        auto* l = label(title.toUpper(), "cardLabel");
+        auto* c = new QComboBox;
+        c->addItems(labels);
+        c->setCurrentIndex(std::max<int>(0, values.indexOf(s.str(key, def))));
+        connect(c, &QComboBox::activated, this, [this, c, values, key = QString(key), restart](int i) {
+            AppSettings::instance().setValue(key, values[i]);
+            if (restart)
+                QMessageBox::information(this, "Tickora", "This takes full effect the next time Tickora starts.");
+            emit configChanged();
+        });
+        auto* row = new QHBoxLayout;
+        row->addWidget(l);
+        row->addStretch();
+        row->addWidget(c);
+        p->body()->addLayout(row);
+    };
+    addCombo("Look", {"Dark", "Light"}, {"dark", "light"}, keys::kTheme, "dark", true);
+    addCombo("Text size", {"Small", "Medium", "Large"}, {"small", "medium", "large"}, keys::kTextSize, "medium", true);
+    addCombo("Numbers", {"Lakh / crore (12,34,567)", "Million (1,234,567)"}, {"indian", "western"}, keys::kNumberFormat,
+             "indian", false);
+
+    auto* pin = button(SecretStore::has("app/pin") ? "Remove app PIN" : "Set app PIN");
+    connect(pin, &QPushButton::clicked, this, [this, pin] {
+        if (SecretStore::has("app/pin")) {
+            SecretStore::remove("app/pin");
+            pin->setText("SET APP PIN");
+            return;
+        }
+        bool ok = false;
+        const QString a = QInputDialog::getText(this, "App PIN", "Choose a PIN (4–8 digits):", QLineEdit::Password, {}, &ok);
+        if (!ok || a.size() < 4 || a.size() > 8 || !a.toULongLong(&ok) || !ok) {
+            if (!a.isEmpty())
+                QMessageBox::warning(this, "App PIN", "Use 4 to 8 digits.");
+            return;
+        }
+        const QString salt = QString::number(QRandomGenerator::global()->generate64(), 16);
+        SecretStore::set("app/pin", salt + ":" + QCryptographicHash::hash((salt + a).toUtf8(), QCryptographicHash::Sha256).toHex());
+        pin->setText("REMOVE APP PIN");
+    });
+    auto* wipe = button("Delete all data");
+    connect(wipe, &QPushButton::clicked, this, [this] {
+        if (QMessageBox::warning(this, "Delete all data",
+                                 "Delete every key, broker sign-in, holding, watchlist and setting stored by Tickora on "
+                                 "this computer? Tickora will close.",
+                                 QMessageBox::Yes | QMessageBox::Cancel) != QMessageBox::Yes)
+            return;
+        SecretStore::removeAll();
+        Portfolio::instance().clear();
+        AppSettings::instance().wipeAll();
+        qApp->quit();
+    });
+    p->body()->addWidget(hbox({pin, wipe}));
+    p->body()->addWidget(label("Keys are stored in " + SecretStore::backendName().toLower() +
+                                   ". Tickora has no account, no telemetry and no servers of its own.",
+                               "note", true));
+    return p;
+}
+
+Panel* SettingsTab::buildAbout() {
+    auto* p = new Panel("About");
+    p->setMeta("v" TICKORA_VERSION);
+    auto* l = label(QString("Tickora is free software under the GNU Affero General Public License v3. It is built from "
+                            "FinceptTerminal by Fincept Corporation (AGPL-3.0) and is not affiliated with Fincept.<br><br>"
+                            "Source code: <a href='%1' style='color:%2'>%1</a>")
+                        .arg(TICKORA_SOURCE_URL, acc().name()),
+                    nullptr, true);
+    l->setTextFormat(Qt::RichText);
+    l->setOpenExternalLinks(true);
+    p->body()->addWidget(l);
+    p->body()->addWidget(label("Analysis only: Tickora never places orders. Not investment advice.", "note", true));
+    return p;
+}
+
+} // namespace tickora::ui

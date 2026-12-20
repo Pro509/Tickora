@@ -1,0 +1,92 @@
+# Tickora
+
+A free, open-source market app for retail investors. Import your portfolio, see how it is doing,
+research stocks and news, and ask an AI to explain things, using a model on your own computer or your
+own API key.
+
+**Tickora only analyses. It never places orders, has no account, and sends no telemetry.**
+
+Five tabs plus Settings: **Home** (F1), **Portfolio** (F2), **Stock** (F3), **News** (F4), **Ask AI** (F5), **Settings** (F9).
+
+## Download (macOS, Apple Silicon)
+
+1. Get `Tickora-<version>-arm64.dmg` from the [Releases](../../releases) page
+   (or from the latest run of the **Build** workflow, artifact `Tickora-macOS-arm64`).
+2. Open the DMG and drag **Tickora** into **Applications**.
+3. This test build is not signed by Apple, so the first launch is blocked:
+   - Open Tickora once. When macOS says it cannot verify the developer, press **Done**.
+   - Open **System Settings › Privacy & Security**, scroll to *"Tickora was blocked…"* and press **Open Anyway**.
+   - Open Tickora again and press **Open**. You only do this once.
+4. When Tickora first saves a key, macOS asks whether Tickora may use the keychain. Press **Always Allow**.
+   (Each new test build is signed differently, so macOS may ask once more after an update.)
+
+Requires macOS 12 or later. Intel Macs are not built yet.
+
+## Set up (Settings, F9)
+
+Every connection works the same way: pick it, fill in at most a couple of details, press **Test**
+(you get a plain answer such as *"Works: 42 models available"*), then **Save**. **Remove** deletes the stored key.
+
+- **AI engine**: Tickora detects **Ollama** and **LM Studio** running on this Mac, or any other OpenAI-compatible
+  local server. Or add your own key for OpenAI, Anthropic, Gemini, Groq, OpenRouter or DeepSeek. Pick one default
+  model; models marked `tools ✓` can read your portfolio, quotes and news.
+- **What the AI can see**: tick holdings, watchlist and transaction history. With a cloud AI, ticked data goes to
+  that company when the AI uses it; with a local model it stays on your Mac.
+- **Brokers** (holdings import only): Zerodha, Upstox, Groww, Angel One, Dhan. Zerodha and Upstox open the broker's
+  own sign-in page; set your developer app's redirect URL to `http://127.0.0.1:5010/callback`. Indian broker
+  sessions end daily; one click signs you back in. Or import a holdings/tradebook CSV.
+- **Market data**: free delayed prices out of the box (Yahoo Finance public endpoints). Optional keys:
+  Alpha Vantage, Finnhub, Polygon, Tiingo, FRED.
+- **News**: presets for India, Global and Crypto, plus your own RSS/Atom feeds (with **Test**).
+- **AI tools (MCP servers)**: add a server by web address or as a local program. Its tools are listed in plain words
+  with on/off switches. Tools that trade or change things are blocked and cannot be switched on.
+- **Privacy & appearance**: app PIN, keys in the macOS keychain, delete all data, light/dark look, text size,
+  lakh/crore or million/billion numbers.
+
+## Testing guide
+
+A quick pass that touches every part. Use `tickora/samples/sample-holdings.csv` if you don't want to use a real account.
+
+| Area | Try | Expect |
+| --- | --- | --- |
+| First launch | Open the app | Settings opens because no AI is chosen yet; footer shows `TELEMETRY: OFF` and `KEYS: SYSTEM KEYCHAIN` |
+| Local AI | Start Ollama (`ollama pull qwen2.5:7b`) or LM Studio's server, press **Check** | "Works: N models available"; pick it as default |
+| Cloud AI | **Add** a key for one provider, **Test**, **Save**; then **Remove** | Test names the model count; Remove deletes the key from the keychain |
+| Import | Portfolio › **Import file** › the sample CSV | 5 holdings with live (delayed) prices, allocation donut, concentration note |
+| Broker | Settings › Brokers › **Add broker** › Zerodha/Upstox/Groww/Angel One/Dhan › **Sign in** then **Sync** | Holdings appear under that broker; nothing can be ordered |
+| Stock | F3, search "Infosys" | Price, chart with ranges, key numbers, profile and news |
+| News | F4, switch the filter to *About my holdings* | Headlines mentioning your holdings |
+| Ask AI | F5, press *How concentrated is my portfolio?* | The answer cites tool calls (portfolio, quotes); disclaimer is shown |
+| MCP | Settings › AI tools › add e.g. `npx -y @modelcontextprotocol/server-filesystem ~/Documents` | Tools listed; write tools show **BLOCKED · CHANGES THINGS** |
+| Privacy | Set an app PIN, restart; then **Delete all data** | PIN asked on start; Delete closes the app, and on reopen keys, holdings and settings are gone |
+
+Report problems in this repository's Issues with the steps and what you saw. Do not paste API keys.
+
+## Build from source
+
+Needs CMake ≥ 3.21, Ninja and Qt 6.5+ (Widgets, Network, Charts, Concurrent).
+
+```sh
+cmake -S tickora -B build -G Ninja -DCMAKE_PREFIX_PATH=/path/to/Qt/6.8.3/macos
+cmake --build build
+QT_QPA_PLATFORM=offscreen ./build/tickora_tests     # unit tests
+open build/Tickora.app                              # macOS
+```
+
+The **Build** GitHub Actions workflow builds, tests and packages the DMG; pushing a tag `v*` attaches it to a release.
+
+## Not in this version
+
+CDSL/NSDL statement (PDF) import, MCP servers that need an OAuth sign-in, Intel Mac and Windows builds,
+the "Advanced" features from the plan, and Tickora's own signed update feed. There is no auto-update: download new
+versions from Releases.
+
+## Data and responsibility
+
+Prices are delayed and come from public sources that may change or have their own terms; check them before relying on them.
+Tickora's AI explains and analyses; it is not investment advice. For personal advice, consult a SEBI-registered investment adviser.
+
+## License
+
+GNU AGPL-3.0, see `LICENSE`. Tickora is built from FinceptTerminal by Fincept Corporation and is not affiliated
+with it; see `NOTICE.md`.

@@ -1,0 +1,93 @@
+# Builds Tickora, runs the tests, and packages an unsigned (ad-hoc signed) macOS DMG.
+# Push a tag like v0.1.0 to publish the DMG on a GitHub Release.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  QT_VERSION: "6.8.3"
+
+jobs:
+  linux-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: System packages
+        run: sudo apt-get update && sudo apt-get install -y ninja-build libgl1-mesa-dev libxkbcommon-dev libegl1
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          modules: qtcharts
+          cache: true
+      - name: Build
+        run: |
+          cmake -S tickora -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+      - name: Tests
+        run: QT_QPA_PLATFORM=offscreen ./build/tickora_tests
+
+  macos-dmg:
+    runs-on: macos-14   # Apple Silicon
+    permissions:
+      contents: write   # only used to attach the DMG to a release on tags
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          modules: qtcharts
+          cache: true
+      - name: Build
+        run: |
+          brew list ninja >/dev/null 2>&1 || brew install ninja
+          cmake -S tickora -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 -DTICKORA_BUILD_TESTS=OFF \
+            -DTICKORA_SOURCE_URL="${{ github.server_url }}/${{ github.repository }}"
+          cmake --build build
+      - name: Bundle Qt and ad-hoc sign
+        run: |
+          macdeployqt build/Tickora.app -verbose=1
+          codesign --force --deep --sign - build/Tickora.app
+          codesign --verify --deep --strict build/Tickora.app
+          # Fail if any Fincept server address slipped into the shipped app (the AGPL credit text is fine).
+          if strings build/Tickora.app/Contents/MacOS/Tickora | grep -iE 'fincept\.(in|com|ai|org)|finceptbackend'; then
+            echo "::error::A Fincept server address is in the app binary"; exit 1
+          fi
+      - name: Smoke test (app starts and renders every page)
+        timeout-minutes: 3
+        run: |
+          QT_QPA_PLATFORM=offscreen ./build/Tickora.app/Contents/MacOS/Tickora --screenshots "$RUNNER_TEMP/shots"
+          ls -l "$RUNNER_TEMP/shots"
+      - name: Make DMG
+        run: |
+          VERSION=$(grep -m1 -E '^project\(Tickora VERSION' tickora/CMakeLists.txt | sed -E 's/.*VERSION ([0-9.]+).*/\1/')
+          mkdir -p dmg && cp -R build/Tickora.app dmg/ && ln -s /Applications dmg/Applications
+          cp tickora/packaging/macos/FIRST-LAUNCH.txt dmg/"Read me first.txt"
+          hdiutil create -volname "Tickora $VERSION" -srcfolder dmg -ov -format UDZO "Tickora-$VERSION-arm64.dmg"
+          shasum -a 256 Tickora-*.dmg | tee Tickora-$VERSION-arm64.dmg.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tickora-macOS-arm64
+          path: |
+            Tickora-*.dmg
+            Tickora-*.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-macos
+          path: ${{ runner.temp }}/shots
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          prerelease: true
+          files: |
+            Tickora-*.dmg
+            Tickora-*.sha256
