@@ -19,7 +19,7 @@ jobs:
   linux-tests:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: System packages
         run: sudo apt-get update && sudo apt-get install -y ninja-build libgl1-mesa-dev libxkbcommon-dev libegl1
       - uses: jurplel/install-qt-action@v4
@@ -35,11 +35,11 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen ./build/tickora_tests
 
   macos-dmg:
-    runs-on: macos-14   # Apple Silicon
+    runs-on: macos-15   # Apple Silicon
     permissions:
       contents: write   # only used to attach the DMG to a release on tags
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: jurplel/install-qt-action@v4
         with:
           version: ${{ env.QT_VERSION }}
