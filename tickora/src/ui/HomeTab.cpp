@@ -113,6 +113,9 @@ HomeTab::HomeTab(QWidget* parent) : TabBase(parent) {
     auto* np = new Panel("Latest news");
     news_ = new QListWidget;
     news_->setWordWrap(true);
+    news_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff); // long headlines wrap, never scroll sideways
+    news_->setResizeMode(QListView::Adjust);
+    news_->setTextElideMode(Qt::ElideRight);
     news_->setMinimumHeight(260);
     connect(news_, &QListWidget::itemActivated, this,
             [](QListWidgetItem* it) { QDesktopServices::openUrl(QUrl(it->data(Qt::UserRole).toString())); });

@@ -38,6 +38,9 @@ NewsTab::NewsTab(QWidget* parent) : TabBase(parent) {
     auto* lp = new Panel("Headlines");
     list_ = new QListWidget;
     list_->setWordWrap(true);
+    list_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff); // long headlines wrap, never scroll sideways
+    list_->setResizeMode(QListView::Adjust);
+    list_->setTextElideMode(Qt::ElideRight);
     list_->setMinimumHeight(560);
     lp->body()->addWidget(list_);
     split->addWidget(lp, 3);
