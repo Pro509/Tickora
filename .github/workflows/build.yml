@@ -85,9 +85,17 @@ jobs:
             TAG="${GITHUB_REF_NAME#v}"; TAG="${TAG%%-*}"
             if [ "$TAG" != "$VERSION" ]; then echo "::error::Tag $GITHUB_REF_NAME does not match version $VERSION in tickora/CMakeLists.txt"; exit 1; fi
           fi
-          mkdir -p dmg && cp -R build/Tickora.app dmg/ && ln -s /Applications dmg/Applications
-          cp tickora/packaging/macos/FIRST-LAUNCH.txt dmg/"Read me first.txt"
-          hdiutil create -volname "Tickora $VERSION" -srcfolder dmg -ov -format UDZO "Tickora-$VERSION-arm64.dmg"
+          # Finder window layout: background with name plates, icon positions, volume icon (packaging/macos).
+          M=tickora/packaging/macos
+          python3 -m venv "$RUNNER_TEMP/dmgenv" && "$RUNNER_TEMP/dmgenv/bin/pip" install -q "dmgbuild==1.6.5"
+          "$RUNNER_TEMP/dmgenv/bin/dmgbuild" -s $M/dmg-settings.py -D app=build/Tickora.app \
+            "Tickora $VERSION" "Tickora-$VERSION-arm64.dmg"
+          # Check the layout landed: mount, confirm the three items, the hidden background and the stored view.
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmgcheck" "Tickora-$VERSION-arm64.dmg"
+          ls -la "$RUNNER_TEMP/dmgcheck"
+          test -d "$RUNNER_TEMP/dmgcheck/Tickora.app" && test -L "$RUNNER_TEMP/dmgcheck/Applications"
+          test -f "$RUNNER_TEMP/dmgcheck/.DS_Store" && test -f "$RUNNER_TEMP/dmgcheck/.background.tiff"
+          hdiutil detach "$RUNNER_TEMP/dmgcheck"
           shasum -a 256 Tickora-*.dmg | tee Tickora-$VERSION-arm64.dmg.sha256
       - uses: actions/upload-artifact@v4
         with:
