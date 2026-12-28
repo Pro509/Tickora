@@ -29,12 +29,12 @@ namespace tickora::ui {
 
 PortfolioTab::PortfolioTab(QWidget* parent) : TabBase(parent) {
     QWidget* right = nullptr;
-    auto* v = pageLayout(this, "Portfolio", "What you own and whether it is working. Holdings are imported read-only.",
+    auto* v = pageLayout(this, "Portfolio", "What you own, what it cost and what it is worth now. Tickora only reads your holdings.",
                          &right);
     auto* refresh = button("Refresh prices");
     auto* sync = button("Sync brokers");
-    auto* imp = button("Import file");
-    auto* add = button("Add manually");
+    auto* imp = button("Import holdings");
+    auto* add = button("Add holding");
     for (auto* b : {refresh, sync, imp, add})
         right->layout()->addWidget(b);
     connect(refresh, &QPushButton::clicked, this, [this] {
@@ -67,11 +67,10 @@ PortfolioTab::PortfolioTab(QWidget* parent) : TabBase(parent) {
     table_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
     table_->horizontalHeader()->setStretchLastSection(false);
     table_->setSortingEnabled(true);
-    table_->setMinimumHeight(420);
     connect(table_, &QTableWidget::cellActivated, this,
             [this](int r, int) { emit openStockRequested(table_->item(r, 0)->data(Qt::UserRole).toString()); });
     hp->body()->addWidget(table_);
-    auto* rm = button("Remove selected");
+    auto* rm = button("Remove holding");
     auto* ask = button("Ask AI about my portfolio", true);
     hp->body()->addWidget(hbox({rm, ask}));
     connect(rm, &QPushButton::clicked, this, [this] {
@@ -134,7 +133,7 @@ void PortfolioTab::rebuild() {
     value_->set(fmt::money(t.value, "INR", 0));
     pnl_->set(fmt::signedNumber(t.pnl, 0), fmt::changeColor(t.pnl), fmt::percent(t.pnlPct()));
     day_->set(fmt::signedNumber(t.day, 0), fmt::changeColor(t.day), fmt::percent(t.dayPct()));
-    count_->set(QString::number(hs.size()), QColor(), QString("%1 source(s)").arg(p.sources().size()));
+    count_->set(QString::number(hs.size()), QColor(), p.sources().size() == 1 ? QString("from 1 source") : QString("from %1 sources").arg(p.sources().size()));
 
     fitColumns();
     table_->setSortingEnabled(false);
@@ -160,6 +159,7 @@ void PortfolioTab::rebuild() {
         table_->setItem(r, 10, cell(h.source.toUpper(), theme::color(theme::TextDim)));
     }
     table_->setSortingEnabled(true);
+    fitTable(table_, 14); // as tall as its rows (up to 14), no empty block below
 
     // Allocation: top 7 by value + the rest.
     pie_->clear();
@@ -195,8 +195,8 @@ void PortfolioTab::rebuild() {
         concentration_->setText("Import holdings to see how your money is spread.");
     }
     if (hs.isEmpty() && status_->text().isEmpty())
-        status_->setText("No holdings yet. Use SYNC BROKERS (after connecting one in Settings), IMPORT FILE for a broker "
-                         "holdings CSV, or ADD MANUALLY.");
+        status_->setText("No holdings yet. Import a holdings file from your broker, sync a broker you connected in Settings, "
+                         "or add a holding by hand.");
 }
 
 void PortfolioTab::syncBrokers() {
@@ -237,7 +237,7 @@ void PortfolioTab::importCsv() {
         return;
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) {
-        status_->setText("Could not open the file.");
+        status_->setText("Could not open that file. Check that it still exists and try again.");
         return;
     }
     const auto res = Portfolio::parseCsv(f.readAll(), "csv");

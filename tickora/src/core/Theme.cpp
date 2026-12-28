@@ -62,7 +62,7 @@ QLabel#sub, QLabel.dim, QLabel#dim { color: %DIM%; }
 QLabel#mid { color: %MID%; }
 QLabel#footerItem { color: %DIM%; font-size: %BM2%px; letter-spacing: 1px; }
 QLabel#cardLabel { color: %DIM%; font-size: %BM2%px; letter-spacing: 1px; }
-QLabel#cardValue { font-size: %B2%px; font-weight: 700; }
+QLabel#cardValue { font-size: %B5%px; font-weight: 700; }
 QLabel#note { color: %DIM%; font-size: %BM1%px; }
 QLabel#disclaimer { color: %DIM%; font-size: %BM1%px; border: 1px solid %BORDER%; padding: 8px 12px; background: %PANEL%; }
 QFrame#panel { background: %PANEL%; border: 1px solid %BORDER%; border-radius: 4px; }

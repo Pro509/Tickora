@@ -54,7 +54,7 @@ A quick pass that touches every part. Use `tickora/samples/sample-holdings.csv` 
 | First launch | Open the app | Settings opens because no AI is chosen yet; footer shows `TELEMETRY: OFF` and `KEYS: SYSTEM KEYCHAIN` |
 | Local AI | Start Ollama (`ollama pull qwen2.5:7b`) or LM Studio's server, press **Check** | "Works: N models available"; pick it as default |
 | Cloud AI | **Add** a key for one provider, **Test**, **Save**; then **Remove** | Test names the model count; Remove deletes the key from the keychain |
-| Import | Portfolio › **Import file** › the sample CSV | 5 holdings with live (delayed) prices, allocation donut, concentration note |
+| Import | Portfolio › **Import holdings** › the sample CSV | 5 holdings with live (delayed) prices, allocation donut, concentration note |
 | Broker | Settings › Brokers › **Add broker** › Zerodha/Upstox/Groww/Angel One/Dhan › **Sign in** then **Sync** | Holdings appear under that broker; nothing can be ordered |
 | Stock | F3, search "Infosys" | Price, chart with ranges, key numbers, profile and news |
 | News | F4, switch the filter to *About my holdings* | Headlines mentioning your holdings |

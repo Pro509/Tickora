@@ -14,7 +14,7 @@ namespace tickora::ui {
 
 AskAiTab::AskAiTab(QWidget* parent) : TabBase(parent), assistant_(new Assistant(this)) {
     QWidget* right = nullptr;
-    auto* v = pageLayout(this, "Ask AI", "Explain this, compare that, check my portfolio. The AI can only read.", &right);
+    auto* v = pageLayout(this, "Ask AI", "Ask about a stock, the market or your portfolio. The AI can read your data, never change it or trade.", &right);
     model_ = label("", "mid");
     auto* change = button("Change model");
     auto* fresh = button("New chat");

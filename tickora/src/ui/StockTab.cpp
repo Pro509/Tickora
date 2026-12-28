@@ -45,8 +45,17 @@ StockTab::StockTab(QWidget* parent) : TabBase(parent) {
     });
     v->addWidget(results_);
 
-    empty_ = label("Search for a company above, or double-click a row on Home or Portfolio.", "sub", true);
+    // Empty state starts inside the task: one click opens a stock you already follow.
+    empty_ = new QWidget;
+    auto* ev = new QVBoxLayout(empty_);
+    ev->setContentsMargins(0, 0, 0, 0);
+    ev->setSpacing(12);
+    ev->addWidget(label("Search for a company above, or open one you follow:", "sub", true));
+    picks_ = new QHBoxLayout;
+    picks_->setSpacing(10);
+    ev->addLayout(picks_);
     v->addWidget(empty_);
+    refreshPicks();
 
     detail_ = new QWidget;
     auto* d = new QVBoxLayout(detail_);
@@ -305,6 +314,31 @@ void StockTab::loadChart(const QString& range) {
         axisX_->setFormat(range == "1d" ? "HH:mm" : range == "5d" ? "dd MMM HH:mm" : range == "5y" ? "MMM yyyy" : "dd MMM");
         axisX_->setTickCount(6);
     });
+}
+
+void StockTab::activated() { refreshPicks(); }
+
+void StockTab::refreshPicks() {
+    if (!picks_ || !empty_->isVisibleTo(this) && !symbol_.isEmpty())
+        return;
+    while (auto* it = picks_->takeAt(0)) {
+        delete it->widget();
+        delete it;
+    }
+    QStringList syms;
+    for (const auto& h : Portfolio::instance().holdings())
+        if (!h.yahoo.isEmpty() && !syms.contains(h.yahoo))
+            syms << h.yahoo;
+    for (const auto& w : Portfolio::instance().watchlist())
+        if (!syms.contains(w))
+            syms << w;
+    for (const auto& sym : syms.mid(0, 6)) {
+        auto* b = button(sym);
+        b->setText(sym);
+        connect(b, &QPushButton::clicked, this, [this, sym] { load(sym); });
+        picks_->addWidget(b);
+    }
+    picks_->addStretch();
 }
 
 } // namespace tickora::ui

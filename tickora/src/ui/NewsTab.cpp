@@ -11,8 +11,8 @@ namespace tickora::ui {
 
 NewsTab::NewsTab(QWidget* parent) : TabBase(parent) {
     QWidget* right = nullptr;
-    auto* v = pageLayout(this, "News", "Headlines from the feeds you picked in Settings. Double-click to open.", &right);
-    auto* refresh = button("Refresh");
+    auto* v = pageLayout(this, "News", "Headlines from the feeds you chose in Settings. Double-click one to read it in your browser.", &right);
+    auto* refresh = button("Refresh headlines");
     auto* feeds = button("Choose feeds");
     right->layout()->addWidget(feeds);
     right->layout()->addWidget(refresh);
@@ -50,7 +50,7 @@ NewsTab::NewsTab(QWidget* parent) : TabBase(parent) {
     preview_->setTextFormat(Qt::RichText);
     preview_->setOpenExternalLinks(true);
     pp->body()->addWidget(preview_);
-    auto* ask = button("Ask AI what this means for me", true);
+    auto* ask = button("Ask AI what this means", true);
     pp->body()->addWidget(ask);
     pp->body()->addStretch();
     split->addWidget(pp, 2);
@@ -144,8 +144,8 @@ void NewsTab::render() {
         ++shown;
     }
     if (shown == 0)
-        list_->addItem(filter_->currentIndex() > 0 && terms.isEmpty() ? "Nothing to match: add holdings or watchlist symbols first."
-                                                                        : "No headlines match.");
+        list_->addItem(filter_->currentIndex() > 0 && terms.isEmpty() ? "Add holdings or watchlist symbols first. This filter shows news that mentions them."
+                                                                        : "No headlines match this filter.");
 }
 
 } // namespace tickora::ui

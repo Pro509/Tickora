@@ -19,8 +19,8 @@ namespace tickora::ui {
 
 HomeTab::HomeTab(QWidget* parent) : TabBase(parent) {
     QWidget* right = nullptr;
-    auto* v = pageLayout(this, "Home", "How are your money and the market doing today? Prices are delayed.", &right);
-    auto* refresh = button("Refresh");
+    auto* v = pageLayout(this, "Home", "Your portfolio and the market today. Prices are delayed.", &right);
+    auto* refresh = button("Refresh prices");
     right->layout()->addWidget(refresh);
     connect(refresh, &QPushButton::clicked, this, [this] {
         lastLoad_ = 0;
@@ -63,7 +63,7 @@ HomeTab::HomeTab(QWidget* parent) : TabBase(parent) {
     addWatch_ = new QLineEdit;
     addWatch_->setPlaceholderText("Add symbol, e.g. TCS.NS or AAPL");
     auto* addBtn = button("Add");
-    auto* remBtn = button("Remove selected");
+    auto* remBtn = button("Remove symbol");
     auto* row = new QHBoxLayout;
     row->addWidget(addWatch_, 1);
     row->addWidget(addBtn);
@@ -103,7 +103,7 @@ HomeTab::HomeTab(QWidget* parent) : TabBase(parent) {
 
     auto* mv = new Panel("My movers today");
     movers_ = table({"Symbol", "Last", "Day %", "Day change"});
-    moversNote_ = label("No holdings yet. Import them in Portfolio or connect a broker in Settings.", "note", true);
+    moversNote_ = label("No holdings yet. Import a holdings file in Portfolio, or connect a broker in Settings.", "note", true);
     mv->body()->addWidget(movers_);
     mv->body()->addWidget(moversNote_);
     connect(movers_, &QTableWidget::cellDoubleClicked, this,
@@ -242,7 +242,7 @@ void HomeTab::refreshNews() {
     News::instance().fetchAll(this, [this](const QVector<NewsItem>& items, const QStringList& errors) {
         news_->clear();
         if (items.isEmpty()) {
-            news_->addItem(errors.isEmpty() ? "No headlines." : errors.first());
+            news_->addItem(errors.isEmpty() ? "No headlines yet. Check your news feeds in Settings." : errors.first());
             return;
         }
         for (int i = 0; i < items.size() && i < 8; ++i) {

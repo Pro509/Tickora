@@ -501,7 +501,7 @@ void SettingsTab::editProvider(const QString& id) {
 
 Panel* SettingsTab::buildBrokers() {
     auto* p = new Panel("Brokers · accounts");
-    p->setMeta("IMPORT ONLY");
+    p->setMeta("READS HOLDINGS ONLY");
     auto* gw = new QWidget;
     brokerGrid_ = new QGridLayout(gw);
     brokerGrid_->setContentsMargins(0, 0, 0, 0);
@@ -598,7 +598,7 @@ void SettingsTab::editBroker(const QString& id) {
                           f.secret ? QString() : cur, f.secret});
     }
     editor_->open(
-        "Add broker · " + b->name(), b->usesBrowser() ? "SIGNS IN ON THE BROKER'S PAGE" : "IMPORT ONLY", fields,
+        "Add broker · " + b->name(), b->usesBrowser() ? "SIGNS IN ON THE BROKER'S PAGE" : "READS HOLDINGS ONLY", fields,
         b->help() + (b->usesBrowser() ? "\nSign-in opens " + b->name() + "'s own page in your browser." : QString()),
         b->helpUrl(), {},
         [this, b](const ConnectEditor::Values& v, std::function<void(bool, QString)> done) {
