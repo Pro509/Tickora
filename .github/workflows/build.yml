@@ -80,6 +80,11 @@ jobs:
       - name: Make DMG
         run: |
           VERSION=$(grep -m1 -E '^project\(Tickora VERSION' tickora/CMakeLists.txt | sed -E 's/.*VERSION ([0-9.]+).*/\1/')
+          # A release tag must match the version in CMakeLists.txt, or the updater would loop.
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME#v}"; TAG="${TAG%%-*}"
+            if [ "$TAG" != "$VERSION" ]; then echo "::error::Tag $GITHUB_REF_NAME does not match version $VERSION in tickora/CMakeLists.txt"; exit 1; fi
+          fi
           mkdir -p dmg && cp -R build/Tickora.app dmg/ && ln -s /Applications dmg/Applications
           cp tickora/packaging/macos/FIRST-LAUNCH.txt dmg/"Read me first.txt"
           hdiutil create -volname "Tickora $VERSION" -srcfolder dmg -ov -format UDZO "Tickora-$VERSION-arm64.dmg"
@@ -98,7 +103,9 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          prerelease: true
+          # v0.2.0 = full release (offered to everyone by the in-app updater);
+          # v0.2.0-beta1 = test build (offered only with "Include test builds").
+          prerelease: ${{ contains(github.ref_name, '-') }}
           files: |
             Tickora-*.dmg
             Tickora-*.sha256

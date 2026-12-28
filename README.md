@@ -64,6 +64,21 @@ A quick pass that touches every part. Use `tickora/samples/sample-holdings.csv` 
 
 Report problems in this repository's Issues with the steps and what you saw. Do not paste API keys.
 
+## Updates
+
+Tickora updates itself. In **Settings › About**, press **Check for updates**, then **Install**. Tickora downloads the
+new DMG from this repository's Releases, checks it against the release's SHA-256 file, checks that it really is
+Tickora (bundle ID, version, intact signature), swaps it in and restarts. Your settings, keys and holdings stay.
+By default it also checks quietly at start-up and shows **UPDATE … READY** in the footer; switch that off in
+Settings. The check sends nothing about you or your portfolio. Keep Tickora in **Applications** so it can replace itself.
+
+After an update, macOS may ask once more whether Tickora may use the keychain (test builds are not signed by Apple).
+
+**Publishing a version:** set the version in `tickora/CMakeLists.txt` (`project(Tickora VERSION x.y.z)`), push, then
+push a tag `vx.y.z`. CI builds the DMG and publishes the release; every Tickora with update checks on sees it.
+A tag with a suffix (`vx.y.z-beta1`) becomes a test build, offered only to people who tick **Include test builds**.
+The updater can only see releases while this repository is public.
+
 ## Design checks
 
 UI changes follow the checks in `.claude/skills/tickora-ui-checks/SKILL.md`. Part of them run automatically:
@@ -87,8 +102,7 @@ The **Build** GitHub Actions workflow builds, tests and packages the DMG; pushin
 ## Not in this version
 
 CDSL/NSDL statement (PDF) import, MCP servers that need an OAuth sign-in, Intel Mac and Windows builds,
-the "Advanced" features from the plan, and Tickora's own signed update feed. There is no auto-update: download new
-versions from Releases.
+and the "Advanced" features from the plan.
 
 ## Data and responsibility
 

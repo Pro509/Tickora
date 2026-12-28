@@ -1,6 +1,8 @@
 // Tickora — AGPL-3.0
 #include "ui/MainWindow.h"
 
+#include "update/Updater.h"
+
 #include "ai/Llm.h"
 #include "ai/Mcp.h"
 #include "core/AppSettings.h"
@@ -19,6 +21,7 @@
 #include <QHBoxLayout>
 #include <QKeySequence>
 #include <QShortcut>
+#include <QApplication>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -89,6 +92,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     timer->start(60 * 1000);
     QTimer::singleShot(200, this, &MainWindow::refreshIndices);
     QTimer::singleShot(300, this, [] { McpManager::instance().refresh(); });
+    // Optional update check (Settings › About). Quiet: only the footer changes when a newer version exists.
+    if (Updater::autoCheck() && !qApp->arguments().contains("--screenshots"))
+        QTimer::singleShot(5000, this, [] { Updater::instance().check([](bool, const Release&, const QString&) {}); });
 
     refreshFooter();
     // First run: no AI chosen yet → start on Settings.
@@ -163,6 +169,14 @@ QWidget* MainWindow::buildFooter() {
     l->addWidget(label("TELEMETRY: OFF", "footerItem"));
     l->addWidget(label("ANALYSIS ONLY · NO TRADING", "footerItem"));
     l->addStretch();
+    auto* upd = linkButton("");
+    upd->hide();
+    connect(upd, &QPushButton::clicked, this, [this] { showTab(TabSettings); });
+    connect(&Updater::instance(), &Updater::availableChanged, upd, [upd](const Release& r) {
+        upd->setVisible(r.valid);
+        upd->setText(QString("UPDATE %1 READY · INSTALL IN SETTINGS").arg(r.version));
+    });
+    l->addWidget(upd);
     l->addWidget(label("v" TICKORA_VERSION, "footerItem"));
     return w;
 }

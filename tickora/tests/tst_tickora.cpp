@@ -8,6 +8,7 @@
 #include "data/News.h"
 #include "data/Portfolio.h"
 #include "ui/AnswerFormat.h"
+#include "update/Updater.h"
 
 #include <QJsonDocument>
 #include <QTextBlock>
@@ -20,6 +21,38 @@ using namespace tickora;
 class TickoraTests : public QObject {
     Q_OBJECT
   private slots:
+    void updaterVersions() {
+        QVERIFY(Updater::compareVersions("v0.2.0", "0.1.0") > 0);
+        QVERIFY(Updater::compareVersions("0.10.0", "0.9.9") > 0);
+        QCOMPARE(Updater::compareVersions("v1.0.0-beta1", "1.0.0"), 0);
+        QVERIFY(Updater::compareVersions("0.1.0", "0.1.1") < 0);
+        QCOMPARE(Updater::repo(), QString("Pro509/Tickora"));
+    }
+    void updaterPicksRelease() {
+        auto rel = [](const char* tag, bool pre, bool draft, const char* host = "https://github.com/") {
+            const QString t = tag, v = QString(tag).mid(1);
+            return QJsonObject{{"tag_name", t}, {"prerelease", pre}, {"draft", draft}, {"html_url", QString(host) + "r/" + t},
+                               {"assets", QJsonArray{QJsonObject{{"name", "Tickora-" + v + "-arm64.dmg"}, {"size", 26000000},
+                                                                  {"browser_download_url", QString(host) + "d/" + v + ".dmg"}},
+                                                     QJsonObject{{"name", "Tickora-" + v + "-arm64.dmg.sha256"},
+                                                                 {"browser_download_url", QString(host) + "d/" + v + ".sha"}}}}};
+        };
+        const QJsonArray list{rel("v0.2.0", false, false), rel("v0.4.0", false, true), rel("v0.3.0-beta1", true, false),
+                              rel("v0.9.0", false, false, "https://evil.example/"), QJsonObject{{"tag_name", "v0.5.0"}}};
+        const Release stable = Updater::pickRelease(list, false);
+        QVERIFY(stable.valid);
+        QCOMPARE(stable.version, QString("0.2.0"));       // draft, test build, foreign host, no assets all skipped
+        QCOMPARE(stable.dmgName, QString("Tickora-0.2.0-arm64.dmg"));
+        QCOMPARE(Updater::pickRelease(list, true).version, QString("0.3.0-beta1"));
+        QVERIFY(!Updater::pickRelease(QJsonArray{}, true).valid);
+    }
+    void updaterChecksum() {
+        const QByteArray t = "912f6d5d8b66ca3dc5c13b7254ee9a963798bc46eac621237376a7d06491a6a0  Tickora-0.2.0-arm64.dmg\n";
+        QCOMPARE(Updater::parseSha256(t, "Tickora-0.2.0-arm64.dmg"),
+                 QString("912f6d5d8b66ca3dc5c13b7254ee9a963798bc46eac621237376a7d06491a6a0"));
+        QVERIFY(Updater::parseSha256(t, "Other.dmg").isEmpty());
+        QVERIFY(Updater::parseSha256("not a checksum", "Tickora-0.2.0-arm64.dmg").isEmpty());
+    }
     void answerTypography() {
         QTextDocument d;
         d.setMarkdown("\u201cBuy the rumour\u201d is an old saying.\n\nUse `RELIANCE.NS` here.");

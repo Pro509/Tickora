@@ -1,6 +1,8 @@
 // Tickora — AGPL-3.0
 #include "ui/SettingsTab.h"
 
+#include "update/Updater.h"
+
 #include "ai/Llm.h"
 #include "ai/Mcp.h"
 #include "brokers/Brokers.h"
@@ -1040,6 +1042,79 @@ Panel* SettingsTab::buildAbout() {
     l->setOpenExternalLinks(true);
     p->body()->addWidget(l);
     p->body()->addWidget(label("Analysis only: Tickora never places orders. Not investment advice.", "note", true));
+
+    // Updates: one request to this repository's GitHub releases, nothing about you is sent.
+    auto* updStatus = label(QString("Version %1. Not checked yet.").arg(TICKORA_VERSION), "mid", true);
+    auto* checkBtn = button("Check for updates");
+    auto* installBtn = button("Install update", true);
+    installBtn->hide();
+    p->body()->addWidget(updStatus);
+    p->body()->addWidget(hbox({checkBtn, installBtn}));
+    auto* autoBox = new QCheckBox("Check for updates when Tickora starts");
+    autoBox->setChecked(Updater::autoCheck());
+    connect(autoBox, &QCheckBox::toggled, this, [](bool on) { Updater::setAutoCheck(on); });
+    auto* testBox = new QCheckBox("Include test builds");
+    testBox->setChecked(Updater::includeTestBuilds());
+    p->body()->addWidget(autoBox);
+    p->body()->addWidget(testBox);
+    p->body()->addWidget(label(QString("Checks github.com/%1 for new versions. Sends nothing about you or your "
+                                       "portfolio. Your settings, keys and holdings stay as they are.")
+                                   .arg(Updater::repo()),
+                               "note", true));
+    auto showAvailable = [updStatus, installBtn](const Release& r) {
+        installBtn->setVisible(r.valid);
+        if (r.valid) {
+            updStatus->setStyleSheet(QString("color: %1;").arg(acc().name()));
+            updStatus->setText(QString("Update available: version %1%2. You have %3.")
+                                   .arg(r.version, r.prerelease ? " (test build)" : "", TICKORA_VERSION));
+            installBtn->setText(QString("INSTALL %1").arg(r.version));
+        }
+    };
+    connect(&Updater::instance(), &Updater::availableChanged, this, showAvailable);
+    showAvailable(Updater::instance().available());
+    auto doCheck = [updStatus, checkBtn, installBtn, showAvailable] {
+        checkBtn->setEnabled(false);
+        updStatus->setStyleSheet(QString("color: %1;").arg(dim().name()));
+        updStatus->setText("Checking for updates…");
+        Updater::instance().check([updStatus, checkBtn, installBtn, showAvailable](bool ok, const Release& r, const QString& msg) {
+            checkBtn->setEnabled(true);
+            if (r.valid)
+                return showAvailable(r);
+            installBtn->hide();
+            updStatus->setStyleSheet(QString("color: %1;").arg((ok ? up() : down()).name()));
+            updStatus->setText((ok ? "✓ " : "✗ Failed: ") + msg);
+        });
+    };
+    connect(checkBtn, &QPushButton::clicked, this, doCheck);
+    connect(testBox, &QCheckBox::toggled, this, [doCheck](bool on) {
+        Updater::setIncludeTestBuilds(on);
+        doCheck();
+    });
+    connect(installBtn, &QPushButton::clicked, this, [this, updStatus, checkBtn, installBtn] {
+        const Release r = Updater::instance().available();
+        if (!r.valid)
+            return;
+        if (QMessageBox::question(this, "Install update",
+                                  QString("Download and install Tickora %1, then restart? Your settings, keys and "
+                                          "holdings stay as they are.")
+                                      .arg(r.version)) != QMessageBox::Yes)
+            return;
+        checkBtn->setEnabled(false);
+        installBtn->setEnabled(false);
+        updStatus->setStyleSheet(QString("color: %1;").arg(dim().name()));
+        Updater::instance().install(
+            r,
+            [updStatus](const QString& stage) {
+                updStatus->setText(stage);
+                QCoreApplication::processEvents();
+            },
+            [updStatus, checkBtn, installBtn](bool ok, const QString& msg) {
+                checkBtn->setEnabled(true);
+                installBtn->setEnabled(true);
+                updStatus->setStyleSheet(QString("color: %1;").arg((ok ? up() : down()).name()));
+                updStatus->setText((ok ? "✓ " : "✗ ") + msg);
+            });
+    });
     return p;
 }
 
