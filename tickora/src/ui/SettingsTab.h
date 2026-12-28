@@ -2,6 +2,9 @@
 // Every connection works the same way: pick it, enter at most a few details,
 // press TEST for a plain answer, then SAVE. REMOVE deletes the stored key.
 #pragma once
+#include <QBoxLayout>
+#include <QGridLayout>
+#include <QResizeEvent>
 #include "ui/Widgets.h"
 
 #include <QCheckBox>
@@ -52,7 +55,14 @@ class SettingsTab : public TabBase {
     void configChanged();
     void importFileRequested();
 
+  protected:
+    void resizeEvent(QResizeEvent* e) override;
+
   private:
+    void relayout();
+    QBoxLayout* cols_ = nullptr;
+    QGridLayout* cards_ = nullptr;
+    bool narrow_ = false;
     Panel* buildProviders();
     Panel* buildBrokers();
     Panel* buildMarketData();

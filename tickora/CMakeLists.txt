@@ -37,6 +37,8 @@ set(TICKORA_SOURCES
   src/ui/NewsTab.cpp
   src/ui/AskAiTab.cpp
   src/ui/SettingsTab.cpp
+  src/ui/UiAudit.cpp
+  src/ui/AnswerFormat.cpp
   resources/tickora.qrc
 )
 if(APPLE)
@@ -72,7 +74,7 @@ if(TICKORA_BUILD_TESTS)
     qt_add_executable(tickora_tests tests/tst_tickora.cpp
       src/core/Format.cpp src/core/Theme.cpp src/core/Totp.cpp src/data/News.cpp src/data/Portfolio.cpp
       src/ai/Tools.cpp src/ai/Mcp.cpp src/ai/Llm.cpp src/core/Http.cpp src/core/AppSettings.cpp src/core/SecretStore.cpp
-      src/data/MarketData.cpp)
+      src/data/MarketData.cpp src/ui/AnswerFormat.cpp)
     if(APPLE)
       target_sources(tickora_tests PRIVATE src/core/SecretStore_mac.mm)
       target_link_libraries(tickora_tests PRIVATE "-framework Security" "-framework Foundation")

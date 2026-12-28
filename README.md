@@ -1,5 +1,7 @@
 # Tickora
 
+![Tickora: your portfolio, explained. Analysis only, never trades.](docs/preview.png)
+
 A free, open-source market app for retail investors. Import your portfolio, see how it is doing,
 research stocks and news, and ask an AI to explain things, using a model on your own computer or your
 own API key.
@@ -61,6 +63,13 @@ A quick pass that touches every part. Use `tickora/samples/sample-holdings.csv` 
 | Privacy | Set an app PIN, restart; then **Delete all data** | PIN asked on start; Delete closes the app, and on reopen keys, holdings and settings are gone |
 
 Report problems in this repository's Issues with the steps and what you saw. Do not paste API keys.
+
+## Design checks
+
+UI changes follow the checks in `.claude/skills/tickora-ui-checks/SKILL.md`. Part of them run automatically:
+`Tickora --size 1120x720 --load-csv tickora/samples/sample-holdings.csv --screenshots <dir>` saves every page,
+writes `<dir>/audit.txt` and exits with an error if anything scrolls sideways, a button's text doesn't fit, a
+control can't take keyboard focus, or text is thinner or smaller than allowed. CI runs this on Linux and macOS.
 
 ## Build from source
 

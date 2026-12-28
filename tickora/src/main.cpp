@@ -4,7 +4,9 @@
 #include "core/AppSettings.h"
 #include "core/SecretStore.h"
 #include "core/Theme.h"
+#include "data/Portfolio.h"
 #include "ui/MainWindow.h"
+#include "ui/UiAudit.h"
 
 #include <QApplication>
 #include <QCryptographicHash>
@@ -12,6 +14,7 @@
 #include <QIcon>
 #include <QInputDialog>
 #include <QDir>
+#include <QFile>
 #include <QMessageBox>
 #include <QTimer>
 #include <functional>
@@ -51,22 +54,52 @@ int main(int argc, char** argv) {
     if (!checkPin())
         return 0;
     ui::MainWindow w;
+    // Developer aids (not shown in the UI):
+    //   --size 1120x720        open at this window size
+    //   --load-csv <file>      import a holdings CSV with made-up prices (layout testing only)
+    //   --screenshots <dir>    save a PNG of every page, run the UI audit, write audit.txt and quit
+    //                          (exit code 1 if the audit found problems)
+    const QStringList args = app.arguments();
+    if (const int zi = args.indexOf("--size"); zi > 0 && zi + 1 < args.size()) {
+        const QStringList wh = args.at(zi + 1).split('x');
+        if (wh.size() == 2)
+            w.resize(wh[0].toInt(), wh[1].toInt());
+    }
+    if (const int ci = args.indexOf("--load-csv"); ci > 0 && ci + 1 < args.size()) {
+        QFile f(args.at(ci + 1));
+        if (f.open(QIODevice::ReadOnly)) {
+            auto list = Portfolio::parseCsv(f.readAll(), "csv").holdings;
+            // Layout testing only: made-up prices and long names so columns are as wide as real data.
+            for (auto& h : list) {
+                h.ltp = h.avg * 1.1037;
+                h.prevClose = h.avg * 1.1211;
+                h.name = h.symbol + " Industries and Holdings Limited";
+            }
+            Portfolio::instance().replaceSource("csv", list);
+        }
+    }
     w.show();
-    // Developer aid: `Tickora --screenshots <dir>` saves a PNG of every page and quits.
-    const int si = app.arguments().indexOf("--screenshots");
-    if (si > 0 && si + 1 < app.arguments().size()) {
-        const QString dir = app.arguments().at(si + 1);
+    const int si = args.indexOf("--screenshots");
+    if (si > 0 && si + 1 < args.size()) {
+        const QString dir = args.at(si + 1);
         QDir().mkpath(dir);
         static const QStringList names = {"home", "portfolio", "stock", "news", "ask-ai", "settings"};
+        auto problems = std::make_shared<QStringList>();
         auto step = std::make_shared<std::function<void(int)>>();
-        *step = [&w, &app, dir, step](int i) {
+        *step = [&w, &app, dir, step, problems](int i) {
             if (i >= names.size()) {
-                app.quit();
+                QFile out(dir + "/audit.txt");
+                if (out.open(QIODevice::WriteOnly | QIODevice::Text))
+                    out.write((problems->isEmpty() ? QString("UI audit passed\n") : problems->join('\n') + '\n').toUtf8());
+                for (const auto& p : *problems)
+                    qWarning("AUDIT: %s", qPrintable(p));
+                app.exit(problems->isEmpty() ? 0 : 1);
                 return;
             }
             w.showTab(i);
-            QTimer::singleShot(2500, &w, [&w, dir, step, i] {
+            QTimer::singleShot(2500, &w, [&w, dir, step, problems, i] {
                 w.grab().save(dir + "/" + names[i] + ".png");
+                *problems << ui::auditPage(&w, names[i]);
                 (*step)(i + 1);
             });
         };

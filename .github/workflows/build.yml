@@ -33,6 +33,14 @@ jobs:
           cmake --build build
       - name: Tests
         run: QT_QPA_PLATFORM=offscreen ./build/tickora_tests
+      - name: UI audit (no sideways scroll, no clipped buttons, focus, text size)
+        timeout-minutes: 5
+        run: |
+          for size in 1120x720 1440x900; do
+            QT_QPA_PLATFORM=offscreen ./build/Tickora --size $size \
+              --load-csv tickora/samples/sample-holdings.csv --screenshots "$RUNNER_TEMP/audit-$size"
+            cat "$RUNNER_TEMP/audit-$size/audit.txt"
+          done
 
   macos-dmg:
     runs-on: macos-15   # Apple Silicon
@@ -61,11 +69,14 @@ jobs:
           if strings build/Tickora.app/Contents/MacOS/Tickora | grep -iE 'fincept\.(in|com|ai|org)|finceptbackend'; then
             echo "::error::A Fincept server address is in the app binary"; exit 1
           fi
-      - name: Smoke test (app starts and renders every page)
-        timeout-minutes: 3
+      - name: Smoke test and UI audit (app starts, renders every page, layout checks pass)
+        timeout-minutes: 5
         run: |
-          QT_QPA_PLATFORM=offscreen ./build/Tickora.app/Contents/MacOS/Tickora --screenshots "$RUNNER_TEMP/shots"
-          ls -l "$RUNNER_TEMP/shots"
+          for size in 1120x720 1440x900; do
+            QT_QPA_PLATFORM=offscreen ./build/Tickora.app/Contents/MacOS/Tickora --size $size \
+              --load-csv tickora/samples/sample-holdings.csv --screenshots "$RUNNER_TEMP/shots/$size"
+            cat "$RUNNER_TEMP/shots/$size/audit.txt"
+          done
       - name: Make DMG
         run: |
           VERSION=$(grep -m1 -E '^project\(Tickora VERSION' tickora/CMakeLists.txt | sed -E 's/.*VERSION ([0-9.]+).*/\1/')

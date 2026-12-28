@@ -4,7 +4,9 @@
 #include "ai/Llm.h"
 #include "core/AppSettings.h"
 #include "core/Theme.h"
+#include "ui/AnswerFormat.h"
 
+#include <QGridLayout>
 #include <QKeyEvent>
 #include <QScrollBar>
 
@@ -26,21 +28,26 @@ AskAiTab::AskAiTab(QWidget* parent) : TabBase(parent), assistant_(new Assistant(
         render();
     });
 
-    auto* chips = new QHBoxLayout;
+    // Two rows of two, so the suggestions never push the page wider than a small window.
+    auto* chips = new QGridLayout;
+    chips->setHorizontalSpacing(12);
+    chips->setVerticalSpacing(10);
+    int n = 0;
     for (const QString& s : {QString("How concentrated is my portfolio?"), QString("Explain today's NIFTY move"),
                              QString("Compare TCS and Infosys"), QString("What news affects my holdings?")}) {
         auto* b = button(s);
-        b->setStyleSheet("text-transform: none;");
         b->setText(s);
         connect(b, &QPushButton::clicked, this, [this, s] { ask(s); });
-        chips->addWidget(b);
+        chips->addWidget(b, n / 2, n % 2);
+        ++n;
     }
-    chips->addStretch();
+    chips->setColumnStretch(2, 1);
     v->addLayout(chips);
 
     auto* p = new Panel("Conversation");
     view_ = new QTextBrowser;
     view_->setOpenExternalLinks(true);
+    view_->document()->setDocumentMargin(14); // room for hanging quote marks
     view_->setMinimumHeight(320);
     view_->setStyleSheet(QString("QTextBrowser { background: %1; border: none; }").arg(theme::hex(theme::Panel)));
     p->body()->addWidget(view_);
@@ -159,10 +166,11 @@ void AskAiTab::render() {
         else if (l.kind == "thinking")
             html += QString("<p style='color:%1'>&nbsp;&nbsp;%2</p>").arg(dim, l.text.toHtmlEscaped());
         else if (l.kind == "error")
-            html += QString("<p style='color:%1'>%2</p>").arg(down, l.text.toHtmlEscaped());
+            html += QString("<p style='color:%1'><b>PROBLEM:</b> %2</p>").arg(down, l.text.toHtmlEscaped());
         else {
             QTextDocument d;
             d.setMarkdown(l.text);
+            polishAnswer(d, theme::monoFamily(), theme::baseFontPx(), theme::color(theme::AccentBg), theme::color(theme::Accent));
             QString body = d.toHtml();
             const int b = body.indexOf("<body");
             const int bs = body.indexOf('>', b) + 1;

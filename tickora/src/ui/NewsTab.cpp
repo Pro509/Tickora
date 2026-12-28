@@ -1,6 +1,7 @@
 // Tickora — AGPL-3.0
 #include "ui/NewsTab.h"
 
+#include "core/Theme.h"
 #include "data/Portfolio.h"
 
 #include <QDesktopServices>
@@ -60,7 +61,7 @@ NewsTab::NewsTab(QWidget* parent) : TabBase(parent) {
         if (i < 0 || i >= items_.size())
             return;
         const auto& n = items_[i];
-        preview_->setText(QString("<p style='font-weight:700'>%1</p><p style='color:#8c8c8c'>%2 · %3</p><p>%4</p>"
+        preview_->setText(QString("<p style='font-weight:700'>%1</p><p style='color:" + theme::hex(theme::TextDim) + "'>%2 · %3</p><p>%4</p>"
                                   "<p><a href='%5'>Open article ↗</a></p>")
                               .arg(n.title.toHtmlEscaped(), n.source.toHtmlEscaped(),
                                    n.published.toLocalTime().toString("d MMM yyyy, HH:mm"), n.summary.toHtmlEscaped(),

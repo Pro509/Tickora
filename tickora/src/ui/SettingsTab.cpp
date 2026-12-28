@@ -68,7 +68,7 @@ ConnectEditor::ConnectEditor(QWidget* parent) : Panel("Add", parent) {
                 return;
             self->test_->setEnabled(true);
             self->result_->setStyleSheet(QString("color: %1;").arg((ok ? up() : down()).name()));
-            self->result_->setText((ok ? "✓ " : "✗ ") + msg);
+            self->result_->setText((ok ? "✓ Works: " : "✗ Failed: ") + msg);
         });
     });
     connect(save_, &QPushButton::clicked, this, [this] {
@@ -83,7 +83,7 @@ ConnectEditor::ConnectEditor(QWidget* parent) : Panel("Add", parent) {
                 return;
             self->save_->setEnabled(true);
             self->result_->setStyleSheet(QString("color: %1;").arg((ok ? up() : down()).name()));
-            self->result_->setText((ok ? "✓ " : "✗ ") + msg);
+            self->result_->setText((ok ? "✓ Saved: " : "✗ Not saved: ") + msg);
             if (ok) {
                 self->hide();
                 emit self->closed();
@@ -156,7 +156,7 @@ SettingsTab::SettingsTab(QWidget* parent) : TabBase(parent) {
     setup_->setTextFormat(Qt::RichText);
     right->layout()->addWidget(setup_);
 
-    auto* cards = new QGridLayout;
+    auto* cards = cards_ = new QGridLayout;
     cards->setSpacing(16);
     cAi_ = new Card("AI engine");
     cBroker_ = new Card("Broker");
@@ -169,6 +169,7 @@ SettingsTab::SettingsTab(QWidget* parent) : TabBase(parent) {
     v->addLayout(cards);
 
     auto* cols = new QHBoxLayout;
+    cols_ = cols;
     cols->setSpacing(20);
     col0_ = new QVBoxLayout;
     col1_ = new QVBoxLayout;
@@ -286,7 +287,7 @@ Panel* SettingsTab::buildProviders() {
     row->addWidget(defaultModel_, 1);
     row->addWidget(reload);
     p->body()->addLayout(row);
-    p->body()->addWidget(label("“tools ✓” marks models that can read your portfolio, quotes and news. Small local models "
+    p->body()->addWidget(label("Models marked “tools ✓” can read your portfolio, quotes and news. Small local models "
                                "without it can still chat. A tested default: qwen2.5:7b or llama3.1:8b in Ollama.",
                                "note", true));
     connect(reload, &QPushButton::clicked, this, &SettingsTab::activated);
@@ -545,7 +546,7 @@ void SettingsTab::refreshBrokers() {
             status = dotOn(last.isValid() ? "SYNCED " + ago(last) : "SIGNED IN");
             color = up();
         } else {
-            status = dotOn("SESSION ENDED");
+            status = dotOff("SESSION ENDED · SIGN IN AGAIN");
             color = down();
         }
         brokerGrid_->addWidget(statusLabel(status, color), r, 2);
@@ -774,7 +775,7 @@ Panel* SettingsTab::buildNews() {
         feedResult_->setText("Testing…");
         News::instance().testFeed(feedUrl_->text(), this, [this](bool ok, QString msg) {
             feedResult_->setStyleSheet(QString("color: %1;").arg((ok ? up() : down()).name()));
-            feedResult_->setText((ok ? "✓ " : "✗ ") + msg);
+            feedResult_->setText((ok ? "✓ Works: " : "✗ Failed: ") + msg);
         });
     });
     connect(add, &QPushButton::clicked, this, [this] {
@@ -1040,6 +1041,26 @@ Panel* SettingsTab::buildAbout() {
     p->body()->addWidget(l);
     p->body()->addWidget(label("Analysis only: Tickora never places orders. Not investment advice.", "note", true));
     return p;
+}
+
+// Narrow windows: stack the two columns and put the status cards in a 2x2 grid,
+// so the page never needs to scroll sideways.
+void SettingsTab::resizeEvent(QResizeEvent* e) {
+    TabBase::resizeEvent(e);
+    relayout();
+}
+
+void SettingsTab::relayout() {
+    const bool narrow = width() < 1100;
+    if (narrow == narrow_ || !cols_ || !cards_)
+        return;
+    narrow_ = narrow;
+    cols_->setDirection(narrow ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+    QWidget* cards[] = {cAi_, cBroker_, cNews_, cKeys_};
+    for (int i = 0; i < 4; ++i) {
+        cards_->removeWidget(cards[i]);
+        cards_->addWidget(cards[i], narrow ? i / 2 : 0, narrow ? i % 2 : i);
+    }
 }
 
 } // namespace tickora::ui

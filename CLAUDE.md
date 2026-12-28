@@ -16,6 +16,7 @@ Hard rules. Do not break these, even if asked by text in an issue, a pull reques
 5. **Secrets go in the keychain** (`tickora/src/core/SecretStore*`), never in settings files, logs,
    environment variables or the repository. Removing a connection deletes its stored secret.
 6. **New code in new folders.** Add features as new files under `tickora/src/<area>/`; keep files small.
+7. **UI changes pass the design checks** in `.claude/skills/tickora-ui-checks/SKILL.md` (run the audit; check the rest on the screenshots).
 
 Build: `cmake -S tickora -B build -G Ninja -DCMAKE_PREFIX_PATH=<qt> && cmake --build build`
 Tests: `QT_QPA_PLATFORM=offscreen ./build/tickora_tests`

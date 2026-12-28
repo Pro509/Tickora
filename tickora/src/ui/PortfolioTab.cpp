@@ -60,17 +60,15 @@ PortfolioTab::PortfolioTab(QWidget* parent) : TabBase(parent) {
     status_ = label("", "note", true);
     v->addWidget(status_);
 
-    auto* row = new QHBoxLayout;
-    row->setSpacing(20);
     auto* hp = new Panel("Holdings");
-    hp->setMeta("DOUBLE-CLICK A ROW TO OPEN THE STOCK");
+    hp->setMeta("DOUBLE-CLICK OR PRESS ENTER TO OPEN A STOCK");
     table_ = table({"Symbol", "Name", "Qty", "Avg cost", "Last", "Value", "Profit", "Profit %", "Day %", "Weight", "Source"},
                    false);
     table_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
     table_->horizontalHeader()->setStretchLastSection(false);
     table_->setSortingEnabled(true);
     table_->setMinimumHeight(420);
-    connect(table_, &QTableWidget::cellDoubleClicked, this,
+    connect(table_, &QTableWidget::cellActivated, this,
             [this](int r, int) { emit openStockRequested(table_->item(r, 0)->data(Qt::UserRole).toString()); });
     hp->body()->addWidget(table_);
     auto* rm = button("Remove selected");
@@ -87,7 +85,7 @@ PortfolioTab::PortfolioTab(QWidget* parent) : TabBase(parent) {
         emit askAiRequested("Look at my portfolio. How concentrated is it, which holdings drive most of the profit or "
                             "loss, and what risks stand out?");
     });
-    row->addWidget(hp, 3);
+    v->addWidget(hp);
 
     auto* ap = new Panel("Allocation");
     pie_ = new QPieSeries;
@@ -102,13 +100,16 @@ PortfolioTab::PortfolioTab(QWidget* parent) : TabBase(parent) {
     chart->setMargins(QMargins(0, 0, 0, 0));
     chart_ = new QChartView(chart);
     chart_->setRenderHint(QPainter::Antialiasing);
-    chart_->setMinimumSize(320, 360);
+    chart_->setMinimumSize(320, 300);
     chart_->setStyleSheet("background: transparent;");
-    ap->body()->addWidget(chart_);
     concentration_ = label("", "note", true);
-    ap->body()->addWidget(concentration_);
-    row->addWidget(ap, 1);
-    v->addLayout(row);
+    concentration_->setAlignment(Qt::AlignTop | Qt::AlignLeft);
+    auto* arow = new QHBoxLayout;
+    arow->setSpacing(24);
+    arow->addWidget(chart_, 2);
+    arow->addWidget(concentration_, 1);
+    ap->body()->addLayout(arow);
+    v->addWidget(ap);
     v->addWidget(label(Brokers::readOnlyNotice(), "note"));
     v->addStretch();
 
@@ -135,6 +136,7 @@ void PortfolioTab::rebuild() {
     day_->set(fmt::signedNumber(t.day, 0), fmt::changeColor(t.day), fmt::percent(t.dayPct()));
     count_->set(QString::number(hs.size()), QColor(), QString("%1 source(s)").arg(p.sources().size()));
 
+    fitColumns();
     table_->setSortingEnabled(false);
     table_->setRowCount(hs.size());
     for (int r = 0; r < hs.size(); ++r) {
@@ -142,6 +144,7 @@ void PortfolioTab::rebuild() {
         auto* sym = cell(h.symbol, QColor(), false, true);
         sym->setData(Qt::UserRole, h.yahoo);
         sym->setData(Qt::UserRole + 1, r);
+        sym->setToolTip(h.name);
         table_->setItem(r, 0, sym);
         table_->setItem(r, 1, cell(h.name.left(32), theme::color(theme::TextMid)));
         table_->setItem(r, 2, numCell(h.qty, fmt::number(h.qty, h.qty == std::floor(h.qty) ? 0 : 2)));
@@ -306,6 +309,23 @@ void PortfolioTab::addManual() {
     h.avg = avg->value();
     Portfolio::instance().addManual(h);
     Portfolio::instance().refreshPrices();
+}
+
+void PortfolioTab::resizeEvent(QResizeEvent* e) {
+    TabBase::resizeEvent(e);
+    fitColumns();
+}
+
+// Keep the holdings table inside the window: SOURCE only shows with 2+ brokers or files, and
+// NAME and WEIGHT (also in the chart below) are dropped when the window is narrow.
+void PortfolioTab::fitColumns() {
+    if (!table_)
+        return;
+    table_->setColumnHidden(10, Portfolio::instance().sources().size() <= 1);
+    const bool narrow = width() < 1100;
+    table_->setColumnHidden(1, narrow); // NAME: the symbol's tooltip still shows it
+    table_->setColumnHidden(9, narrow);
+    table_->horizontalHeader()->setStretchLastSection(narrow); // NAME normally takes the spare width
 }
 
 } // namespace tickora::ui

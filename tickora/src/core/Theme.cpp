@@ -14,9 +14,9 @@ bool isDark() { return AppSettings::instance().str(keys::kTheme, "dark") != "lig
 
 QColor color(Role r) {
     static const char* dark[] = {"#000000", "#0b0b0b", "#111111", "#262626", "#1c1c1c", "#e8e8e8", "#b7b7b7",
-                                 "#8c8c8c", "#f5a623", "#1a1003", "#241a08", "#2fd07a", "#ff5d5d", "#000000"};
-    static const char* light[] = {"#f4f4f2", "#ffffff", "#f0efeb", "#d4d4d0", "#e6e6e2", "#151515", "#3d3d3d",
-                                  "#5f5f5f", "#a8650a", "#ffffff", "#fdf1dc", "#137a43", "#c62828", "#ffffff"};
+                                 "#8c8c8c", "#f5a623", "#1a1103", "#241908", "#2fd07a", "#ff5d5d", "#000000"};
+    static const char* light[] = {"#f3f3f3", "#ffffff", "#eeeeee", "#d3d3d3", "#e5e5e5", "#151515", "#3d3d3d",
+                                  "#5f5f5f", "#a86c0a", "#ffffff", "#fdf1dc", "#137a43", "#c62828", "#ffffff"};
     return QColor(isDark() ? dark[r] : light[r]);
 }
 
@@ -74,20 +74,27 @@ QPushButton#navItem:hover { color: %TEXT%; background: %HEAD%; }
 QPushButton#navItem:checked { color: %ACCENTTEXT%; background: %ACCENT%; font-weight: 700; }
 QPushButton { font-size: %BM1%px; font-weight: 700; letter-spacing: 1px; border: 1px solid #3a3a3a; background: %HEAD%; color: %TEXT%; padding: 8px 14px; min-height: 22px; border-radius: 3px; }
 QPushButton:hover { border-color: %ACCENT%; }
+QPushButton:focus { border: 2px solid %ACCENT%; padding: 7px 13px; }
+QPushButton[accent="true"]:focus { border: 2px solid %TEXT%; }
+QPushButton#navItem:focus { border: 2px solid %ACCENT%; padding: 10px 20px; }
+QPushButton#navItem:checked:focus { border: 2px solid %TEXT%; }
+QPushButton[flat="true"]:focus { border: 2px solid %ACCENT%; padding: 2px 4px; }
 QPushButton:disabled { color: %DIM%; border-color: %BORDER%; }
 QPushButton[accent="true"] { background: %ACCENT%; border-color: %ACCENT%; color: %ACCENTTEXT%; }
 QPushButton[flat="true"] { border: none; background: transparent; color: %ACCENT%; padding: 4px 6px; font-weight: 500; }
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QPlainTextEdit, QTextEdit { background: %INPUT%; border: 1px solid #3a3a3a; color: %TEXT%; padding: 7px 10px; border-radius: 3px; selection-background-color: %ACCENT%; selection-color: %ACCENTTEXT%; }
-QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus, QTextEdit:focus { border-color: %ACCENT%; }
+QSpinBox:focus, QDoubleSpinBox:focus, QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus, QTextEdit:focus { border-color: %ACCENT%; }
 QComboBox QAbstractItemView { background: %PANEL%; border: 1px solid %BORDER%; selection-background-color: %ACCENTBG%; }
 QCheckBox { spacing: 10px; }
 QCheckBox::indicator { width: 16px; height: 16px; border: 1px solid #3a3a3a; background: %INPUT%; border-radius: 2px; }
 QCheckBox::indicator:checked { background: %ACCENT%; border-color: %ACCENT%; }
+QCheckBox::indicator:focus { border: 2px solid %TEXT%; }
 QTableWidget, QTableView, QListWidget, QTreeWidget { background: %PANEL%; border: none; gridline-color: %ROW%; alternate-background-color: %PANEL%; selection-background-color: %ACCENTBG%; selection-color: %TEXT%; }
-QTableWidget::item, QTableView::item { padding: 6px 10px; border-bottom: 1px solid %ROW%; }
+QTableWidget::item, QTableView::item { padding: 6px 8px; border-bottom: 1px solid %ROW%; }
 QListWidget::item { padding: 10px 14px; border-bottom: 1px solid %ROW%; }
 QListWidget::item:selected { background: %ACCENTBG%; }
 QHeaderView::section { background: %PANEL%; color: %DIM%; font-size: %BM2%px; letter-spacing: 1px; border: none; border-bottom: 1px solid %BORDER%; padding: 8px 10px; }
+QTableWidget:focus, QTableView:focus, QListWidget:focus { border: 2px solid %ACCENT%; }
 QTableCornerButton::section { background: %PANEL%; border: none; }
 QScrollBar:vertical { background: %BG%; width: 10px; margin: 0; }
 QScrollBar::handle:vertical { background: #333333; min-height: 30px; border-radius: 4px; }
@@ -123,7 +130,7 @@ QProgressBar::chunk { background: %ACCENT%; }
         .replace("%ACCENT%", hex(Accent))
         .replace("%INPUT%", hex(Input));
     if (!isDark())
-        css.replace("#3a3a3a", "#c4c4c0").replace("#333333", "#c4c4c0");
+        css.replace("#3a3a3a", "#c3c3c3").replace("#333333", "#c3c3c3");
     return css;
 }
 
@@ -144,6 +151,9 @@ void apply(QApplication& app) {
     app.setPalette(p);
     QFont f(monoFamily());
     f.setPixelSize(baseFontPx());
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
+    f.setFeature(QFont::Tag("zero"), 1); // slashed zero: 0 never looks like O in symbols and codes
+#endif
     app.setFont(f);
     app.setStyleSheet(styleSheet());
 }

@@ -75,6 +75,7 @@ QVBoxLayout* pageLayout(QWidget* page, const QString& title, const QString& subt
     auto* scroll = new QScrollArea;
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff); // pages never scroll sideways
     auto* content = new QWidget;
     auto* v = new QVBoxLayout(content);
     v->setContentsMargins(32, 28, 32, 32);
@@ -141,7 +142,7 @@ QTableWidget* table(const QStringList& headers, bool stretchFirst) {
     t->setSelectionBehavior(QAbstractItemView::SelectRows);
     t->setSelectionMode(QAbstractItemView::SingleSelection);
     t->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    t->setFocusPolicy(Qt::NoFocus);
+    t->setFocusPolicy(Qt::StrongFocus);
     t->setWordWrap(false);
     t->verticalHeader()->setDefaultSectionSize(theme::baseFontPx() + 22);
     auto* h = t->horizontalHeader();

@@ -7,8 +7,11 @@
 #include "data/MarketData.h"
 #include "data/News.h"
 #include "data/Portfolio.h"
+#include "ui/AnswerFormat.h"
 
 #include <QJsonDocument>
+#include <QTextBlock>
+#include <QTextDocument>
 #include <QStandardPaths>
 #include <QtTest>
 
@@ -17,6 +20,20 @@ using namespace tickora;
 class TickoraTests : public QObject {
     Q_OBJECT
   private slots:
+    void answerTypography() {
+        QTextDocument d;
+        d.setMarkdown("\u201cBuy the rumour\u201d is an old saying.\n\nUse `RELIANCE.NS` here.");
+        ui::polishAnswer(d, "Monospace", 13, QColor("#241908"), QColor("#f5a623"));
+        QVERIFY2(d.begin().blockFormat().textIndent() < 0, "opening quote should hang in the margin");
+        const QTextBlock second = d.begin().next();
+        QCOMPARE(second.blockFormat().textIndent(), 0.0);
+        QVERIFY(second.text().contains(QString(QChar(0x00A0)) + "RELIANCE.NS" + QChar(0x00A0)));
+        bool highlighted = false;
+        for (auto it = second.begin(); !it.atEnd(); ++it)
+            if (it.fragment().text().contains("RELIANCE") && it.fragment().charFormat().background().color() == QColor("#241908"))
+                highlighted = true;
+        QVERIFY2(highlighted, "inline code should carry the highlight");
+    }
     void initTestCase() { QStandardPaths::setTestModeEnabled(true); }
 
     void indianGrouping() {
