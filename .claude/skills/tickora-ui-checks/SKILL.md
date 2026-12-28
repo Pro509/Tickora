@@ -53,7 +53,7 @@ Open every PNG at 1120x720 and 1440x900, and once with the light theme (`appeara
 
 ## 3. Images and anything web-facing
 
-- Icon: `python3 -I tickora/scripts/make_icon.py` (same rules: theme colours, same hue, eased gradients, tinted shadows).
+- Icon (`tickora/resources/icons/tickora.png`, `tickora/resources/tickora.icns`): the generator script is not kept in the repo. A new icon must follow the same rules: theme colours, same hue, eased gradients, tinted shadows.
 - Preview card: `python3 -I tickora/scripts/make_preview.py /tmp/shots-1440x900/portfolio.png` → `docs/preview.png`
   (1280×640, also uploaded by hand as the GitHub social preview in the repo's Settings › General).
 - If you ever add an HTML page (website, docs): add `<meta name="description">`, Open Graph and Twitter
