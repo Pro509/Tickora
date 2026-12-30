@@ -44,6 +44,9 @@ jobs:
       - name: Screenshots into the log (base64, for reviewers who cannot download artifacts)
         if: always()
         run: |
+          mkdir -p ~/.config/Tickora && printf '[appearance]\ntheme=light\n' >> ~/.config/Tickora/Tickora.ini
+          QT_QPA_PLATFORM=offscreen ./build/Tickora --size 1440x900 \
+            --load-csv tickora/samples/sample-holdings.csv --screenshots "$RUNNER_TEMP/audit-light" || true
           for f in "$RUNNER_TEMP"/audit-*/*.png; do
             echo "TICKORA-IMG $(basename "$(dirname "$f")")/$(basename "$f") $(base64 -w0 "$f")"
           done
