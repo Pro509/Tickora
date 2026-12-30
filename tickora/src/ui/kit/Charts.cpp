@@ -489,7 +489,9 @@ void Treemap::paintEvent(QPaintEvent*) {
         p.drawRoundedRect(t, 6, 6);
         p.setBrush(heat(items_[i].change));
         p.drawRoundedRect(t, 6, 6);
-        const QString pct = minusSign((items_[i].change > 0 ? "+" : "") + QString::number(items_[i].change, 'f', 1) + "%");
+        const double shown = std::round(items_[i].change * 10) / 10;
+        const QString pct = shown == 0 ? QStringLiteral("0.0%")
+                                       : minusSign((shown > 0 ? "+" : "") + QString::number(shown, 'f', 1) + "%");
         if (t.width() > 44 && t.height() > 30) {
             p.setPen(color(Text));
             p.setFont(lf);

@@ -259,6 +259,9 @@ QString signedSpan(double v, const QString& text) {
 }
 
 QString pctSpan(double pct, int decimals) {
+    const double scale = std::pow(10.0, decimals);
+    if (std::round(pct * scale) == 0)
+        pct = 0; // −0.00% reads as a fall that is not there
     const QString t = (pct > 0 ? "+" : pct < 0 ? "-" : "") + QString::number(std::abs(pct), 'f', decimals) + "%";
     return signedSpan(pct, t);
 }
