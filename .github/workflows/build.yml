@@ -92,6 +92,12 @@ jobs:
               --load-csv tickora/samples/sample-holdings.csv --screenshots "$RUNNER_TEMP/shots/$size"
             cat "$RUNNER_TEMP/shots/$size/audit.txt"
           done
+      - name: Screenshots into the log (temporary review aid)
+        if: always()
+        run: |
+          for f in "$RUNNER_TEMP"/shots/1440x900/*.png "$RUNNER_TEMP"/shots/1120x720/*.png; do
+            echo "TICKORA-IMG mac-$(basename "$(dirname "$f")")/$(basename "$f") $(base64 -i "$f" | tr -d '\n')"
+          done
       - name: Make DMG
         run: |
           VERSION=$(grep -m1 -E '^project\(Tickora VERSION' tickora/CMakeLists.txt | sed -E 's/.*VERSION ([0-9.]+).*/\1/')
