@@ -7,6 +7,8 @@
 #include <QResizeEvent>
 #include "ui/Widgets.h"
 
+class QStackedWidget;
+
 #include <QCheckBox>
 #include <QComboBox>
 #include <QGridLayout>
@@ -60,9 +62,13 @@ class SettingsTab : public TabBase {
 
   private:
     void relayout();
-    QBoxLayout* cols_ = nullptr;
     QGridLayout* cards_ = nullptr;
     bool narrow_ = false;
+    QVector<QVBoxLayout*> sections_;
+    QVector<QPushButton*> sectionNav_;
+    QStackedWidget* pages_ = nullptr;
+    void showSection(int i);
+    Panel* buildShortcuts();
     Panel* buildProviders();
     Panel* buildBrokers();
     Panel* buildMarketData();
@@ -87,7 +93,6 @@ class SettingsTab : public TabBase {
     void editDataSource(const QString& id);
     void clearGrid(QGridLayout* g);
 
-    QVBoxLayout *col0_, *col1_;
     ConnectEditor* editor_;
     Card *cAi_, *cBroker_, *cNews_, *cKeys_;
     QLabel* setup_;

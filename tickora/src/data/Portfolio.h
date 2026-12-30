@@ -4,6 +4,7 @@
 #include <QDate>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QMap>
 #include <QObject>
 #include <QVector>
 
@@ -46,6 +47,11 @@ struct CsvImportResult {
     QVector<Transaction> transactions;
     QString error;   // empty when ok
     QString summary; // "Imported 14 holdings"
+    // What the parser understood, for the import preview.
+    QStringList header;              // the file's own column names
+    QStringList sample;              // the first data row
+    QMap<QString, int> columns;      // "Symbol", "Quantity", "Average price", "Exchange", "Side", "Date" → column
+    int rows = 0;                    // data rows read
 };
 
 class Portfolio : public QObject {

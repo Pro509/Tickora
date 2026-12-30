@@ -4,6 +4,8 @@
 #include "core/Http.h"
 
 #include <QJsonArray>
+#include <QMap>
+#include <algorithm>
 #include <QPointer>
 #include <QRegularExpression>
 #include <QSharedPointer>
@@ -72,6 +74,22 @@ static Quote parseChartMeta(const QString& sym, const QJsonObject& root, QString
             valid << c.toDouble();
     if (valid.size() >= 2)
         q.prevClose = valid[valid.size() - 2];
+    const auto qo = r0.value("indicators").toObject().value("quote").toArray().first().toObject();
+    const auto opens = qo.value("open").toArray();
+    for (int i = opens.size() - 1; i >= 0; --i)
+        if (!opens[i].isNull()) {
+            q.open = opens[i].toDouble();
+            break;
+        }
+    const auto vols = qo.value("volume").toArray();
+    double vsum = 0;
+    int vn = 0;
+    for (int i = vols.size() - 2; i >= 0 && vn < 20; --i)
+        if (!vols[i].isNull() && vols[i].toDouble() > 0) {
+            vsum += vols[i].toDouble();
+            ++vn;
+        }
+    q.avgVolume = vn ? vsum / vn : 0;
     q.dayHigh = m.value("regularMarketDayHigh").toDouble();
     q.dayLow = m.value("regularMarketDayLow").toDouble();
     q.high52 = m.value("fiftyTwoWeekHigh").toDouble();
@@ -93,7 +111,7 @@ void MarketData::quote(const QString& symbol, QObject* ctx, QuoteCb cb) {
     }
     QUrl url(kQ1 + "/v8/finance/chart/" + QUrl::toPercentEncoding(sym));
     QUrlQuery q;
-    q.addQueryItem("range", "5d");
+    q.addQueryItem("range", "1mo"); // a month of daily bars: previous close, open and 20-day average volume
     q.addQueryItem("interval", "1d");
     url.setQuery(q);
     Http::get(url, {}, ctx, [this, sym, cb](const HttpReply& r) {
@@ -145,6 +163,7 @@ void MarketData::history(const QString& symbol, const QString& range, QObject* c
     QUrlQuery q;
     q.addQueryItem("range", range);
     q.addQueryItem("interval", interval);
+    q.addQueryItem("events", "div");
     url.setQuery(q);
     Http::get(url, {}, ctx, [cb](const HttpReply& r) {
         Series s;
@@ -157,14 +176,26 @@ void MarketData::history(const QString& symbol, const QString& range, QObject* c
         const auto r0 = res.first().toObject();
         s.currency = r0.value("meta").toObject().value("currency").toString();
         const auto ts = r0.value("timestamp").toArray();
-        const auto closes =
-            r0.value("indicators").toObject().value("quote").toArray().first().toObject().value("close").toArray();
+        const auto qo = r0.value("indicators").toObject().value("quote").toArray().first().toObject();
+        const auto closes = qo.value("close").toArray(), opens = qo.value("open").toArray(),
+                   highs = qo.value("high").toArray(), lows = qo.value("low").toArray(), vols = qo.value("volume").toArray();
+        auto at = [](const QJsonArray& a, int i) { return i < a.size() && !a[i].isNull() ? a[i].toDouble() : 0.0; };
         for (int i = 0; i < ts.size() && i < closes.size(); ++i) {
             if (closes[i].isNull())
                 continue;
             s.t << ts[i].toVariant().toLongLong();
             s.close << closes[i].toDouble();
+            s.open << at(opens, i);
+            s.high << at(highs, i);
+            s.low << at(lows, i);
+            s.volume << at(vols, i);
         }
+        const auto divs = r0.value("events").toObject().value("dividends").toObject();
+        for (auto it = divs.begin(); it != divs.end(); ++it) {
+            const auto d = it.value().toObject();
+            s.dividends.push_back({d.value("date").toVariant().toLongLong(), d.value("amount").toDouble()});
+        }
+        std::sort(s.dividends.begin(), s.dividends.end());
         if (s.close.isEmpty())
             s.error = "No data for this range";
         cb(s);
@@ -222,7 +253,8 @@ void MarketData::fundamentals(const QString& symbol, QObject* ctx,
     withCrumb(ctx, [this, symbol, ctx, cb](const QString& crumb) {
         QUrl url(kQ2 + "/v10/finance/quoteSummary/" + QUrl::toPercentEncoding(symbol.toUpper()));
         QUrlQuery q;
-        q.addQueryItem("modules", "price,summaryDetail,defaultKeyStatistics,financialData,assetProfile");
+        q.addQueryItem("modules", "price,summaryDetail,defaultKeyStatistics,financialData,assetProfile,calendarEvents,"
+                                   "majorHoldersBreakdown");
         if (!crumb.isEmpty())
             q.addQueryItem("crumb", crumb);
         url.setQuery(q);
@@ -235,6 +267,81 @@ void MarketData::fundamentals(const QString& symbol, QObject* ctx,
                 return;
             }
             cb(res.first().toObject(), {});
+        });
+    });
+}
+
+void MarketData::financials(const QString& symbol, bool quarterly, QObject* ctx,
+                            std::function<void(const QVector<FinPoint>&, const QString&)> cb) {
+    const QString pre = quarterly ? "quarterly" : "annual";
+    QUrl url(kQ2 + "/ws/fundamentals-timeseries/v1/finance/timeseries/" + QUrl::toPercentEncoding(symbol.toUpper()));
+    QUrlQuery q;
+    q.addQueryItem("type", pre + "TotalRevenue," + pre + "NetIncome");
+    q.addQueryItem("period1", QString::number(QDateTime::currentSecsSinceEpoch() - qint64(6) * 365 * 86400));
+    q.addQueryItem("period2", QString::number(QDateTime::currentSecsSinceEpoch()));
+    url.setQuery(q);
+    Http::get(url, {}, ctx, [cb, pre](const HttpReply& r) {
+        QMap<QDate, FinPoint> byDate;
+        for (const auto& v : r.json().value("timeseries").toObject().value("result").toArray()) {
+            const auto o = v.toObject();
+            const QString type = o.value("meta").toObject().value("type").toArray().first().toString();
+            for (const auto& e : o.value(type).toArray()) {
+                const auto eo = e.toObject();
+                const QDate d = QDate::fromString(eo.value("asOfDate").toString(), Qt::ISODate);
+                const double val = eo.value("reportedValue").toObject().value("raw").toDouble();
+                if (!d.isValid())
+                    continue;
+                auto& p = byDate[d];
+                p.date = d;
+                if (type == pre + "TotalRevenue")
+                    p.revenue = val;
+                else
+                    p.profit = val;
+            }
+        }
+        QVector<FinPoint> out;
+        for (const auto& p : byDate)
+            if (p.revenue != 0 || p.profit != 0)
+                out << p;
+        cb(out, out.isEmpty() ? (r.ok ? QString("No results published") : r.error) : QString());
+    });
+}
+
+void MarketData::peers(const QString& symbol, QObject* ctx, std::function<void(const QStringList&)> cb) {
+    QUrl url(kQ2 + "/v6/finance/recommendationsbysymbol/" + QUrl::toPercentEncoding(symbol.toUpper()));
+    Http::get(url, {}, ctx, [cb](const HttpReply& r) {
+        QStringList out;
+        const auto res = r.json().value("finance").toObject().value("result").toArray();
+        if (!res.isEmpty())
+            for (const auto& v : res.first().toObject().value("recommendedSymbols").toArray())
+                out << v.toObject().value("symbol").toString();
+        out.removeAll(QString());
+        cb(out);
+    });
+}
+
+void MarketData::quoteDetails(const QStringList& symbols, QObject* ctx,
+                              std::function<void(const QHash<QString, QJsonObject>&)> cb) {
+    if (symbols.isEmpty()) {
+        cb({});
+        return;
+    }
+    withCrumb(ctx, [this, symbols, ctx, cb](const QString& crumb) {
+        QUrl url(kQ1 + "/v7/finance/quote");
+        QUrlQuery q;
+        q.addQueryItem("symbols", symbols.join(','));
+        if (!crumb.isEmpty())
+            q.addQueryItem("crumb", crumb);
+        url.setQuery(q);
+        Http::get(url, {}, ctx, [this, cb](const HttpReply& r) {
+            if (r.status == 401)
+                crumb_.clear();
+            QHash<QString, QJsonObject> out;
+            for (const auto& v : r.json().value("quoteResponse").toObject().value("result").toArray()) {
+                const auto o = v.toObject();
+                out.insert(o.value("symbol").toString().toUpper(), o);
+            }
+            cb(out);
         });
     });
 }

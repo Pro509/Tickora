@@ -71,7 +71,7 @@ class Brokers {
     static const QVector<BrokerConnector*>& all();
     static BrokerConnector* byId(const QString& id);
     /// Shown everywhere a broker is mentioned.
-    static QString readOnlyNotice() { return QStringLiteral("TICKORA ONLY READS YOUR HOLDINGS. IT NEVER PLACES ORDERS."); }
+    static QString readOnlyNotice() { return QStringLiteral("Tickora only reads your holdings. It never places orders."); }
 };
 
 } // namespace tickora

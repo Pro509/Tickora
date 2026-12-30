@@ -20,6 +20,7 @@ class Tools {
 struct AssistantEvent {
     enum Kind { Thinking, ToolUse, Answer, Error } kind;
     QString text;
+    QString tool; // ToolUse: the tool's name
 };
 
 /// Runs one question through the model, calling read-only tools as needed.
@@ -30,6 +31,12 @@ class Assistant : public QObject {
     void ask(const QString& question);
     void reset();
     bool busy() const { return busy_; }
+    /// The conversation so far (for saving threads) and a way to continue a saved one.
+    QVector<ChatMessage> history() const { return history_; }
+    void setHistory(const QVector<ChatMessage>& h) {
+        history_ = h;
+        toolsUnsupported_ = false;
+    }
     static QString systemPrompt();
 
   signals:

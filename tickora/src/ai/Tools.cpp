@@ -341,7 +341,7 @@ void Assistant::step(int round) {
             const auto c = r.toolCalls[i].toObject();
             const QString name = c.value("name").toString();
             const QJsonObject args = c.value("arguments").toObject();
-            emit event({AssistantEvent::ToolUse, Tools::describe(name, args)});
+            emit event({AssistantEvent::ToolUse, Tools::describe(name, args), name});
             Tools::run(name, args, this, [this, i, c, name, left, results, round](const QString& out) {
                 (*results)[i] = {"tool", out, {}, c.value("id").toString(), name};
                 if (--*left == 0) {

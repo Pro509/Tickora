@@ -83,11 +83,12 @@ int main(int argc, char** argv) {
     if (si > 0 && si + 1 < args.size()) {
         const QString dir = args.at(si + 1);
         QDir().mkpath(dir);
-        static const QStringList names = {"home", "portfolio", "stock", "news", "ask-ai", "settings"};
+        static const QStringList names = {"today", "portfolio", "markets", "news", "ask", "stock", "settings"};
         auto problems = std::make_shared<QStringList>();
         auto step = std::make_shared<std::function<void(int)>>();
         *step = [&w, &app, dir, step, problems](int i) {
             if (i >= names.size()) {
+                w.grabSheets(dir);
                 QFile out(dir + "/audit.txt");
                 if (out.open(QIODevice::WriteOnly | QIODevice::Text))
                     out.write((problems->isEmpty() ? QString("UI audit passed\n") : problems->join('\n') + '\n').toUtf8());
@@ -96,8 +97,11 @@ int main(int argc, char** argv) {
                 app.exit(problems->isEmpty() ? 0 : 1);
                 return;
             }
-            w.showTab(i);
-            QTimer::singleShot(2500, &w, [&w, dir, step, problems, i] {
+            if (names[i] == "stock")
+                w.openStock("INFY.NS");
+            else
+                w.showTab(i);
+            QTimer::singleShot(names[i] == "today" || names[i] == "stock" ? 5000 : 2500, &w, [&w, dir, step, problems, i] {
                 w.grab().save(dir + "/" + names[i] + ".png");
                 *problems << ui::auditPage(&w, names[i]);
                 (*step)(i + 1);

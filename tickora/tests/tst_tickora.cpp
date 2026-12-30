@@ -1,5 +1,6 @@
 // Tickora — AGPL-3.0. Unit tests for the parts that do not need the network.
 #include "ai/Llm.h"
+#include "analytics/Analytics.h"
 #include "ai/Mcp.h"
 #include "core/AppSettings.h"
 #include "core/Format.h"
@@ -15,12 +16,62 @@
 #include <QTextDocument>
 #include <QStandardPaths>
 #include <QtTest>
+#include <cmath>
 
 using namespace tickora;
 
 class TickoraTests : public QObject {
     Q_OBJECT
   private slots:
+    void analyticsBasics() {
+        const QVector<double> px = {100, 110, 99, 99, 108.9};
+        const auto r = an::returns(px);
+        QCOMPARE(r.size(), 4);
+        QVERIFY(std::abs(r[0] - 0.10) < 1e-12);
+        QVERIFY(std::abs(r[1] + 0.10) < 1e-12);
+        QVERIFY(std::abs(an::maxDrawdown(px) + 0.10) < 1e-12); // 110 → 99
+        QVERIFY(std::abs(an::hhi({0.5, 0.5}) - 0.5) < 1e-12);
+        // A series against itself: beta 1, correlation 1; twice the moves: beta 2.
+        const QVector<double> m = {0.01, -0.02, 0.015, 0.003, -0.007};
+        QVector<double> twice;
+        for (double x : m)
+            twice << 2 * x;
+        QVERIFY(std::abs(an::beta(m, m) - 1.0) < 1e-9);
+        QVERIFY(std::abs(an::beta(twice, m) - 2.0) < 1e-9);
+        QVERIFY(std::abs(an::correlation(twice, m) - 1.0) < 1e-9);
+        QVERIFY(std::isnan(an::correlation({1, 1, 1}, {1, 2, 3})));
+    }
+    void analyticsVarAndXirr() {
+        QVector<double> r;
+        for (int i = 0; i < 100; ++i)
+            r << (i - 50) / 1000.0; // -5.0% … +4.9%
+        const double var = an::historicalVaR(r, 0.95);
+        QVERIFY(var > 0.044 && var < 0.046);
+        // −100 today, +110 in exactly a year: 10% a year.
+        const QDate d0(2025, 1, 1);
+        const double x = an::xirr({{d0, -100.0}, {d0.addDays(365), 110.0}});
+        QVERIFY(std::abs(x - 0.10) < 1e-6);
+        QVERIFY(std::isnan(an::xirr({{d0, 100.0}, {d0.addDays(10), 50.0}}))); // no outflow
+    }
+    void analyticsAlign() {
+        // Second series misses a day: the last price carries forward; days before it starts are NaN.
+        const qint64 day = 86400, t0 = 1735700000;
+        const auto al = an::align({{t0, t0 + day, t0 + 2 * day}, {t0 + day, t0 + 2 * day}},
+                                  {{1, 2, 3}, {10, 20}});
+        QCOMPARE(al.t.size(), 3);
+        QVERIFY(std::isnan(al.prices[1][0]));
+        QCOMPARE(al.prices[1][2], 20.0);
+        QCOMPARE(al.prices[0][2], 3.0);
+    }
+    void csvMapping() {
+        const auto r = Portfolio::parseCsv("Symbol,ISIN,Quantity Available,Average Price\nINFY,INE009A01021,10,1500\n", "csv");
+        QCOMPARE(r.header.size(), 4);
+        QCOMPARE(r.columns.value("Symbol"), 0);
+        QCOMPARE(r.columns.value("Quantity"), 2);
+        QCOMPARE(r.columns.value("Average price"), 3);
+        QCOMPARE(r.sample.value(1), QString("INE009A01021"));
+        QCOMPARE(r.rows, 1);
+    }
     void updaterVersions() {
         QVERIFY(Updater::compareVersions("v0.2.0", "0.1.0") > 0);
         QVERIFY(Updater::compareVersions("0.10.0", "0.9.9") > 0);

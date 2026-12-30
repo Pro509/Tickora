@@ -1,13 +1,24 @@
-// Tickora — AGPL-3.0. Portfolio: what do I own and is it working?
+// Tickora — AGPL-3.0. Portfolio: what do I own, how is it doing against NIFTY, where is the risk?
 #pragma once
-#include <QResizeEvent>
+#include "analytics/History.h"
 #include "data/Portfolio.h"
 #include "ui/Widgets.h"
 
-class QChartView;
-class QPieSeries;
+#include <QResizeEvent>
+#include <limits>
+
+class QGridLayout;
 
 namespace tickora::ui {
+
+namespace kit {
+class Kpi;
+class KCard;
+class Segmented;
+class PriceChart;
+class Donut;
+class Matrix;
+} // namespace kit
 
 class PortfolioTab : public TabBase {
     Q_OBJECT
@@ -16,23 +27,43 @@ class PortfolioTab : public TabBase {
   public slots:
     void activated() override;
     void syncBrokers();
-    void importCsv();
+    void addManual();
 
   protected:
     void resizeEvent(QResizeEvent* e) override;
 
   private:
-    void fitColumns();
+    QVector<Holding> visible() const;
+    void relayout();
     void rebuild();
-    void addManual();
-    void resolveNames(QVector<Holding> list, int i, const QString& summary);
+    void renderKpis();
+    void renderTable();
+    void renderAllocation();
+    void loadPerformance();
+    void renderPerformance();
+    void renderRisk();
 
-    Card *invested_, *value_, *pnl_, *day_, *count_;
+    kit::Segmented* sources_;
+    QStringList sourceIds_;
+    QGridLayout* kpiGrid_;
+    kit::Kpi *kValue_, *kDay_, *kUnreal_, *kXirr_, *kBeta_, *kVol_;
+    QGridLayout* grid_;
+    kit::KCard *perfCard_, *allocCard_;
+    kit::Segmented *perfRange_, *perfMode_, *allocMode_;
+    kit::PriceChart* perf_;
+    QHash<QString, QLabel*> perfStats_;
+    kit::Donut* donut_;
+    QTableWidget* allocTable_;
     QTableWidget* table_ = nullptr;
-    QChartView* chart_;
-    QPieSeries* pie_;
-    QLabel* concentration_;
     QLabel* status_;
+    kit::Matrix* matrix_;
+    QHash<QString, QLabel*> riskStats_;
+    QHBoxLayout* flags_;
+    QLabel* riskNote_;
+    PortfolioSeries perfSeries_, yearSeries_;
+    double niftyDay_ = std::numeric_limits<double>::quiet_NaN();
+    bool narrow_ = false;
+    bool narrowSet_ = false;
 };
 
 } // namespace tickora::ui

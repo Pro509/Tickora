@@ -1,6 +1,11 @@
 // Tickora — AGPL-3.0
 #include "ui/SettingsTab.h"
 
+#include "ui/kit/Kit.h"
+#include <QKeySequence>
+#include <QScrollArea>
+#include <QStackedWidget>
+
 #include "update/Updater.h"
 
 #include "ai/Llm.h"
@@ -113,7 +118,7 @@ void ConnectEditor::open(const QString& title, const QString& step, const QVecto
     }
     edits_.clear();
     for (const auto& f : fields) {
-        auto* l = new QLabel(f.label.toUpper());
+        auto* l = new QLabel(f.label);
         l->setObjectName("cardLabel");
         auto* e = new QLineEdit;
         e->setPlaceholderText(f.placeholder);
@@ -134,7 +139,7 @@ void ConnectEditor::open(const QString& title, const QString& step, const QVecto
     removeFn_ = std::move(remove);
     test_->setVisible(bool(testFn_));
     remove_->setVisible(bool(removeFn_));
-    save_->setText(saveText.toUpper());
+    save_->setText(saveText);
     result_->clear();
     show();
     if (!edits_.isEmpty())
@@ -151,35 +156,72 @@ ConnectEditor::Values ConnectEditor::values() const {
 // ── SettingsTab ──────────────────────────────────────────────────────────────
 
 SettingsTab::SettingsTab(QWidget* parent) : TabBase(parent) {
-    QWidget* right = nullptr;
-    auto* v = pageLayout(this, "Settings", "Connect your AI, broker and data feeds. Pick one, add details, test, save.",
-                         &right);
-    setup_ = label("", "sub");
+    kit::Toolbar* tb = nullptr;
+    auto* outer = pageLayoutFixed(this, "Settings", QString(), &tb);
+    setup_ = label("", "cardSub");
     setup_->setTextFormat(Qt::RichText);
-    right->layout()->addWidget(setup_);
+    tb->right()->addWidget(setup_);
+
+    auto* h = new QHBoxLayout;
+    h->setContentsMargins(0, 0, 0, 0);
+    h->setSpacing(0);
+    auto* nav = new QWidget;
+    nav->setObjectName("settingsNav");
+    nav->setFixedWidth(196);
+    auto* nl = new QVBoxLayout(nav);
+    nl->setContentsMargins(10, 14, 6, 12);
+    nl->setSpacing(1);
+    pages_ = new QStackedWidget;
+    const QVector<QPair<QString, QString>> defs = {{"gear", "General"}, {"cpu", "AI Models"},  {"chart", "Data Feeds"},
+                                                   {"link", "Brokers"}, {"news", "News"},     {"shield", "Privacy"},
+                                                   {"kbd", "Shortcuts"}};
+    for (int i = 0; i < defs.size(); ++i) {
+        auto* b = new QPushButton(defs[i].second);
+        b->setObjectName("navItem");
+        b->setCheckable(true);
+        b->setCursor(Qt::PointingHandCursor);
+        b->setIcon(kit::icon(defs[i].first, theme::color(theme::Accent), 16));
+        b->setIconSize(QSize(16, 16));
+        connect(b, &QPushButton::clicked, this, [this, i] { showSection(i); });
+        nl->addWidget(b);
+        sectionNav_ << b;
+        auto* scroll = new QScrollArea;
+        scroll->setWidgetResizable(true);
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff); // pages never scroll sideways
+        auto* content = new QWidget;
+        auto* v = new QVBoxLayout(content);
+        v->setContentsMargins(18, 16, 22, 24);
+        v->setSpacing(14);
+        auto* title = new QLabel(defs[i].second);
+        title->setStyleSheet(QString("font-size: %1px; font-weight: 700;").arg(theme::baseFontPx() + 7));
+        v->addWidget(title);
+        scroll->setWidget(content);
+        pages_->addWidget(scroll);
+        sections_ << v;
+    }
+    nl->addStretch();
+    nl->addWidget(kit::chip("Telemetry off"), 0, Qt::AlignLeft);
+    nl->addSpacing(4);
+    nl->addWidget(kit::chip("Keys in " + SecretStore::backendName()), 0, Qt::AlignLeft);
+    h->addWidget(nav);
+    auto* sep = new QFrame;
+    sep->setFixedWidth(1);
+    sep->setStyleSheet(QString("background: %1;").arg(theme::hex(theme::Border)));
+    h->addWidget(sep);
+    h->addWidget(pages_, 1);
+    outer->addLayout(h, 1);
 
     auto* cards = cards_ = new QGridLayout;
-    cards->setSpacing(16);
+    cards->setSpacing(10);
     cAi_ = new Card("AI engine");
     cBroker_ = new Card("Broker");
     cNews_ = new Card("News feeds");
     cKeys_ = new Card("Key storage");
     cards->addWidget(cAi_, 0, 0);
     cards->addWidget(cBroker_, 0, 1);
-    cards->addWidget(cNews_, 0, 2);
-    cards->addWidget(cKeys_, 0, 3);
-    v->addLayout(cards);
-
-    auto* cols = new QHBoxLayout;
-    cols_ = cols;
-    cols->setSpacing(20);
-    col0_ = new QVBoxLayout;
-    col1_ = new QVBoxLayout;
-    col0_->setSpacing(20);
-    col1_->setSpacing(20);
-    cols->addLayout(col0_, 1);
-    cols->addLayout(col1_, 1);
-    v->addLayout(cols);
+    cards->addWidget(cNews_, 1, 0);
+    cards->addWidget(cKeys_, 1, 1);
 
     editor_ = new ConnectEditor;
     connect(editor_, &ConnectEditor::closed, this, [this] {
@@ -191,19 +233,51 @@ SettingsTab::SettingsTab(QWidget* parent) : TabBase(parent) {
         emit configChanged();
     });
 
-    col0_->addWidget(buildProviders());
-    col0_->addWidget(buildMarketData());
-    col0_->addWidget(buildNews());
-    col0_->addWidget(buildPrivacy());
-    col0_->addStretch();
-    col1_->addWidget(buildBrokers());
-    col1_->addWidget(buildAiSees());
-    col1_->addWidget(buildMcp());
-    col1_->addWidget(buildAbout());
-    col1_->addStretch();
+    sections_[0]->addLayout(cards);
+    sections_[0]->addWidget(buildPrivacy());
+    sections_[0]->addWidget(buildAbout());
+    sections_[1]->addWidget(buildProviders());
+    sections_[2]->addWidget(buildMarketData());
+    sections_[2]->addWidget(buildMcp());
+    sections_[3]->addWidget(buildBrokers());
+    sections_[4]->addWidget(buildNews());
+    sections_[5]->addWidget(buildAiSees());
+    sections_[6]->addWidget(buildShortcuts());
+    for (auto* s : sections_)
+        s->addStretch();
+    showSection(0);
 
     connect(&McpManager::instance(), &McpManager::toolsChanged, this, &SettingsTab::refreshMcp);
     connect(&Portfolio::instance(), &Portfolio::changed, this, &SettingsTab::refreshCards);
+}
+
+void SettingsTab::showSection(int i) {
+    pages_->setCurrentIndex(i);
+    for (int k = 0; k < sectionNav_.size(); ++k)
+        sectionNav_[k]->setChecked(k == i);
+}
+
+Panel* SettingsTab::buildShortcuts() {
+    auto* p = new Panel("Keyboard");
+    auto* g = new QGridLayout;
+    g->setHorizontalSpacing(24);
+    g->setVerticalSpacing(8);
+    auto ks = [](const QKeySequence& k) { return k.toString(QKeySequence::NativeText); };
+    const QVector<QPair<QString, QString>> rows = {
+        {ks(QKeySequence(Qt::CTRL | Qt::Key_1)) + " – " + ks(QKeySequence(Qt::CTRL | Qt::Key_5)), "Today, Portfolio, Markets, News, Ask Tickora"},
+        {ks(QKeySequence(Qt::CTRL | Qt::Key_K)), "Search a stock or ask a question"},
+        {ks(QKeySequence(QKeySequence::Preferences)), "Settings"},
+        {"F1 · F2 · F3 · F4 · F5 · F9", "Today, Portfolio, Stock, News, Ask Tickora, Settings"},
+        {"⏎ · ⇧⏎", "Send a question · new line"},
+    };
+    for (int r = 0; r < rows.size(); ++r) {
+        auto* k = label(rows[r].first, "chip");
+        g->addWidget(k, r, 0, Qt::AlignLeft);
+        g->addWidget(label(rows[r].second), r, 1);
+    }
+    g->setColumnStretch(1, 1);
+    p->body()->addLayout(g);
+    return p;
 }
 
 void SettingsTab::clearGrid(QGridLayout* g) {
@@ -215,12 +289,13 @@ void SettingsTab::clearGrid(QGridLayout* g) {
 }
 
 void SettingsTab::showEditorAfter(QWidget* panel) {
-    for (auto* col : {col0_, col1_}) {
-        const int i = col->indexOf(panel);
+    for (auto* l : sections_)
+        l->removeWidget(editor_);
+    for (int k = 0; k < sections_.size(); ++k) {
+        const int i = sections_[k]->indexOf(panel);
         if (i >= 0) {
-            col0_->removeWidget(editor_);
-            col1_->removeWidget(editor_);
-            col->insertWidget(i + 1, editor_);
+            sections_[k]->insertWidget(i + 1, editor_);
+            showSection(k);
             return;
         }
     }
@@ -243,34 +318,34 @@ void SettingsTab::refreshCards() {
     const auto p = Llm::provider(Llm::defaultProvider());
     const bool aiDone = !p.id.isEmpty() && !Llm::defaultModel().isEmpty();
     if (aiDone)
-        cAi_->set(dotOn((p.local ? "LOCAL · " : "CLOUD · ") + p.name.toUpper()), up());
+        cAi_->set(dotOn((p.local ? "Local · " : "Cloud · ") + p.name), up());
     else
-        cAi_->set(dotOff("NOT SET UP"), acc());
+        cAi_->set(dotOff("Not set up"), acc());
     QString broker;
     for (auto* b : Brokers::all())
         if (b->configured()) {
-            broker = b->name().toUpper() + (b->sessionActive() ? " LINKED" : " · SIGN IN");
+            broker = b->name() + (b->sessionActive() ? " linked" : " · sign in");
             break;
         }
     const bool holdings = !Portfolio::instance().holdings().isEmpty();
     if (!broker.isEmpty())
-        cBroker_->set(dotOn(broker), broker.endsWith("LINKED") ? up() : acc());
+        cBroker_->set(dotOn(broker), broker.endsWith("linked") ? up() : acc());
     else if (holdings)
-        cBroker_->set(dotOn("FILE IMPORT"), up());
+        cBroker_->set(dotOn("File import"), up());
     else
-        cBroker_->set(dotOff("NOT SET UP"), acc());
+        cBroker_->set(dotOff("Not set up"), acc());
     const int feeds = News::activeFeeds().size();
-    cNews_->set(feeds ? dotOn(QString("%1 FEEDS ON").arg(feeds)) : dotOff("NOT SET UP"), feeds ? up() : acc());
+    cNews_->set(feeds ? dotOn(QString("%1 feeds on").arg(feeds)) : dotOff("Not set up"), feeds ? up() : acc());
     cKeys_->set(SecretStore::backendName());
     const int done = int(aiDone) + int(holdings || !broker.isEmpty()) + int(feeds > 0);
-    setup_->setText(QString("SETUP <span style='color:%1;font-weight:700'>%2 / 3</span>").arg(acc().name()).arg(done));
+    setup_->setText(QString("Setup <span style='color:%1;font-weight:600'>%2 of 3</span>").arg(acc().name()).arg(done));
 }
 
 // ── AI providers ─────────────────────────────────────────────────────────────
 
 Panel* SettingsTab::buildProviders() {
     auto* p = new Panel("AI engine · providers");
-    p->setMeta("6 CLOUD · 3 LOCAL");
+    p->setMeta("6 Cloud · 3 local");
     auto* gw = new QWidget;
     provGrid_ = new QGridLayout(gw);
     provGrid_->setContentsMargins(0, 0, 0, 0);
@@ -279,7 +354,7 @@ Panel* SettingsTab::buildProviders() {
     provGrid_->setColumnStretch(0, 3);
     provGrid_->setColumnStretch(2, 3);
     p->body()->addWidget(gw);
-    auto* l = new QLabel("DEFAULT MODEL");
+    auto* l = new QLabel("Default model");
     l->setObjectName("cardLabel");
     defaultModel_ = new QComboBox;
     defaultModel_->setMinimumWidth(260);
@@ -309,20 +384,20 @@ Panel* SettingsTab::buildProviders() {
 void SettingsTab::refreshProviders() {
     clearGrid(provGrid_);
     int r = 0;
-    for (const char* h : {"PROVIDER", "RUNS", "STATUS", ""}) {
+    for (const char* h : {"Provider", "Runs", "Status", ""}) {
         auto* x = label(h, "cardLabel");
         provGrid_->addWidget(x, 0, r++);
     }
     r = 1;
     for (const auto& p : Llm::providers()) {
         provGrid_->addWidget(label(p.name, nullptr), r, 0);
-        provGrid_->addWidget(label(p.local ? "LOCAL" : "CLOUD", "mid"), r, 1);
+        provGrid_->addWidget(label(p.local ? "Local" : "Cloud", "mid"), r, 1);
         QString status;
         QColor color = dim();
         QPushButton* btn;
         if (p.local) {
             const bool customUnset = p.id == "custom" && !AppSettings::instance().value("ai/base_url/custom").isValid();
-            status = customUnset ? dotOff("NOT SET UP") : localStatus_.value(p.id, dotOff("NOT CHECKED"));
+            status = customUnset ? dotOff("Not set up") : localStatus_.value(p.id, dotOff("Not checked"));
             if (status.startsWith("●"))
                 color = up();
             btn = button(customUnset ? "Set up" : "Check");
@@ -340,7 +415,7 @@ void SettingsTab::refreshProviders() {
                 provGrid_->addWidget(btn, r, 3);
         } else {
             const bool has = !Llm::apiKey(p.id).isEmpty();
-            status = has ? dotOn("KEY SAVED") : dotOff("NO KEY");
+            status = has ? dotOn("Key saved") : dotOff("No key");
             if (has)
                 color = up();
             btn = button(has ? "Edit" : "Add");
@@ -348,21 +423,21 @@ void SettingsTab::refreshProviders() {
             provGrid_->addWidget(btn, r, 3);
         }
         if (Llm::defaultProvider() == p.id)
-            status += "  · DEFAULT";
+            status += "  · Default";
         provGrid_->addWidget(statusLabel(status, color), r, 2);
         ++r;
     }
 }
 
 void SettingsTab::detectLocal(const QString& id) {
-    localStatus_[id] = dotOff("CHECKING…");
+    localStatus_[id] = dotOff("Checking…");
     refreshProviders();
     Llm::instance().listModels(id, this, [this, id](bool ok, const QVector<ModelInfo>& models, const QString& err) {
         AppSettings::instance().setValue("ai/local_ok/" + id, ok && !models.isEmpty());
         if (ok)
-            localStatus_[id] = models.isEmpty() ? dotOn("FOUND · NO MODELS") : dotOn(QString("FOUND · %1 MODELS").arg(models.size()));
+            localStatus_[id] = models.isEmpty() ? dotOn("Found · no models") : dotOn(QString("Found · %1 models").arg(models.size()));
         else
-            localStatus_[id] = dotOff(err.contains("refused") || err.contains("Timed") ? "NOT RUNNING" : err.toUpper().left(40));
+            localStatus_[id] = dotOff(err.contains("refused") || err.contains("Timed") ? "Not running" : err.left(40));
         refreshProviders();
         refreshModels();
     });
@@ -436,7 +511,7 @@ void SettingsTab::editProvider(const QString& id) {
     if (p.local) {
         const QString cur = AppSettings::instance().str("ai/base_url/" + id, p.baseUrl);
         editor_->open(
-            "Local server · " + p.name, "ADDRESS",
+            "Local server · " + p.name, "Address",
             {{"url", "Address", p.baseUrl, cur, false}},
             "Any server that speaks the OpenAI chat API on this computer or your network, e.g. llama.cpp, vLLM, Jan.",
             p.keyUrl,
@@ -464,7 +539,7 @@ void SettingsTab::editProvider(const QString& id) {
     }
     const bool has = !Llm::apiKey(id).isEmpty();
     editor_->open(
-        "Add provider · " + p.name, has ? "EDIT KEY" : "STEP 2 / 3",
+        "Add provider · " + p.name, has ? "Edit key" : "Step 2 / 3",
         {{"key", "API key", has ? "Saved. Paste a new key to replace it" : "Paste key", QString(), true}},
         "The key is kept in " + SecretStore::backendName().toLower() + " and sent only to " + p.name + ".", p.keyUrl,
         [id](const ConnectEditor::Values& v, std::function<void(bool, QString)> done) {
@@ -503,7 +578,7 @@ void SettingsTab::editProvider(const QString& id) {
 
 Panel* SettingsTab::buildBrokers() {
     auto* p = new Panel("Brokers · accounts");
-    p->setMeta("READS HOLDINGS ONLY");
+    p->setMeta("Reads holdings only");
     auto* gw = new QWidget;
     brokerGrid_ = new QGridLayout(gw);
     brokerGrid_->setContentsMargins(0, 0, 0, 0);
@@ -533,7 +608,7 @@ Panel* SettingsTab::buildBrokers() {
 void SettingsTab::refreshBrokers() {
     clearGrid(brokerGrid_);
     int c = 0;
-    for (const char* h : {"BROKER", "CLIENT", "STATUS", ""})
+    for (const char* h : {"Broker", "Client", "Status", ""})
         brokerGrid_->addWidget(label(h, "cardLabel"), 0, c++);
     int r = 1;
     for (auto* b : Brokers::all()) {
@@ -545,10 +620,10 @@ void SettingsTab::refreshBrokers() {
         QColor color;
         const QDateTime last = QDateTime::fromString(b->lastSync(), Qt::ISODate);
         if (b->sessionActive()) {
-            status = dotOn(last.isValid() ? "SYNCED " + ago(last) : "SIGNED IN");
+            status = dotOn(last.isValid() ? "Synced " + ago(last) : "Signed in");
             color = up();
         } else {
-            status = dotOff("SESSION ENDED · SIGN IN AGAIN");
+            status = dotOff("Session ended · sign in again");
             color = down();
         }
         brokerGrid_->addWidget(statusLabel(status, color), r, 2);
@@ -600,7 +675,7 @@ void SettingsTab::editBroker(const QString& id) {
                           f.secret ? QString() : cur, f.secret});
     }
     editor_->open(
-        "Add broker · " + b->name(), b->usesBrowser() ? "SIGNS IN ON THE BROKER'S PAGE" : "READS HOLDINGS ONLY", fields,
+        "Add broker · " + b->name(), b->usesBrowser() ? "Signs in on the broker's page" : "Reads holdings only", fields,
         b->help() + (b->usesBrowser() ? "\nSign-in opens " + b->name() + "'s own page in your browser." : QString()),
         b->helpUrl(), {},
         [this, b](const ConnectEditor::Values& v, std::function<void(bool, QString)> done) {
@@ -659,15 +734,15 @@ void SettingsTab::refreshMarketData() {
     int r = 0;
     dataGrid_->addWidget(label("Free feed"), r, 0);
     dataGrid_->addWidget(label("NSE · BSE · US", "mid"), r, 1);
-    dataGrid_->addWidget(statusLabel(dataStatus_.value("free", dotOn("ON · DELAYED")),
+    dataGrid_->addWidget(statusLabel(dataStatus_.value("free", dotOn("On · delayed")),
                                      dataStatus_.value("free").contains("✗") ? down() : up()),
                          r, 2);
     auto* t = button("Test");
     connect(t, &QPushButton::clicked, this, [this] {
-        dataStatus_["free"] = "TESTING…";
+        dataStatus_["free"] = "Testing…";
         refreshMarketData();
         MarketData::instance().testFree(this, [this](bool ok, QString msg) {
-            dataStatus_["free"] = (ok ? "● " : "✗ ") + msg.toUpper().left(42);
+            dataStatus_["free"] = (ok ? "● " : "✗ ") + msg.left(42);
             refreshMarketData();
         });
     });
@@ -676,8 +751,8 @@ void SettingsTab::refreshMarketData() {
         ++r;
         const bool has = SecretStore::has("data/" + s.id);
         dataGrid_->addWidget(label(s.name), r, 0);
-        dataGrid_->addWidget(label("API KEY", "mid"), r, 1);
-        dataGrid_->addWidget(statusLabel(has ? dotOn("KEY SAVED") : dotOff("OFF"), has ? up() : dim()), r, 2);
+        dataGrid_->addWidget(label("API key", "mid"), r, 1);
+        dataGrid_->addWidget(statusLabel(has ? dotOn("Key saved") : dotOff("Off"), has ? up() : dim()), r, 2);
         auto* b = button(has ? "Edit" : "Add");
         connect(b, &QPushButton::clicked, this, [this, id = s.id] { editDataSource(id); });
         dataGrid_->addWidget(b, r, 3);
@@ -692,7 +767,7 @@ void SettingsTab::editDataSource(const QString& id) {
     showEditorAfter(dataGrid_->parentWidget()->parentWidget()->parentWidget());
     const bool has = SecretStore::has("data/" + id);
     editor_->open(
-        "Market data · " + src.name, "OPTIONAL KEY",
+        "Market data · " + src.name, "Optional key",
         {{"key", "API key", has ? "Saved. Paste a new key to replace it" : "Paste key", QString(), true}}, src.keyHint,
         src.docsUrl,
         [this, id](const ConnectEditor::Values& v, std::function<void(bool, QString)> done) {
@@ -711,7 +786,7 @@ void SettingsTab::editDataSource(const QString& id) {
 
 Panel* SettingsTab::buildAiSees() {
     auto* p = new Panel("What the AI can see");
-    p->setMeta("ONLY WHAT YOU TICK", up());
+    p->setMeta("Only what you tick", up());
     struct Item {
         const char* key;
         const char* text;
@@ -760,7 +835,7 @@ Panel* SettingsTab::buildNews() {
     customFeeds_->setContentsMargins(0, 0, 0, 0);
     customFeeds_->setColumnStretch(0, 1);
     p->body()->addWidget(gw);
-    auto* l = label("ADD RSS FEED", "cardLabel");
+    auto* l = label("Add RSS feed", "cardLabel");
     feedUrl_ = new QLineEdit;
     feedUrl_->setPlaceholderText("https://");
     auto* test = button("Test");
@@ -875,7 +950,7 @@ void SettingsTab::refreshMcp() {
     }
     const auto& tools = McpManager::instance().tools();
     int c = 0;
-    for (const char* h : {"TOOL", "SERVER", "PERMISSION", ""})
+    for (const char* h : {"Tool", "Server", "Permission", ""})
         mcpTools_->addWidget(label(h, "cardLabel"), 0, c++);
     r = 1;
     for (const auto& t : tools) {
@@ -887,7 +962,7 @@ void SettingsTab::refreshMcp() {
             mcpTools_->addWidget(statusLabel(t.blockReason, down()), r, 2);
         } else {
             const bool on = t.permission == ToolPermission::Allowed;
-            mcpTools_->addWidget(statusLabel(on ? "AI MAY USE" : "OFF", on ? up() : dim()), r, 2);
+            mcpTools_->addWidget(statusLabel(on ? "AI may use" : "Off", on ? up() : dim()), r, 2);
             auto* cb = new QCheckBox;
             cb->setChecked(on);
             cb->setAccessibleName("Allow " + t.plainName());
@@ -927,7 +1002,7 @@ void SettingsTab::editMcp(const QString& type, const QString& id) {
         return c;
     };
     editor_->open(
-        type == "http" ? "Add MCP server · web address" : "Add MCP server · local program", "READ-ONLY TOOLS", fields,
+        type == "http" ? "Add MCP server · web address" : "Add MCP server · local program", "Read-only tools", fields,
         type == "http" ? "Streamable HTTP MCP servers. Servers that need a browser sign-in (OAuth) are not supported yet; "
                          "use one that accepts an access token."
                        : "Tickora starts the program and talks to it over standard input/output.",
@@ -972,7 +1047,7 @@ Panel* SettingsTab::buildPrivacy() {
     auto& s = AppSettings::instance();
     auto addCombo = [&](const QString& title, const QStringList& labels, const QStringList& values, const char* key,
                         const QString& def, bool restart) {
-        auto* l = label(title.toUpper(), "cardLabel");
+        auto* l = label(title, "cardLabel");
         auto* c = new QComboBox;
         c->addItems(labels);
         c->setCurrentIndex(std::max<int>(0, values.indexOf(s.str(key, def))));
@@ -997,7 +1072,7 @@ Panel* SettingsTab::buildPrivacy() {
     connect(pin, &QPushButton::clicked, this, [this, pin] {
         if (SecretStore::has("app/pin")) {
             SecretStore::remove("app/pin");
-            pin->setText("SET APP PIN");
+            pin->setText("Set app PIN");
             return;
         }
         bool ok = false;
@@ -1009,7 +1084,7 @@ Panel* SettingsTab::buildPrivacy() {
         }
         const QString salt = QString::number(QRandomGenerator::global()->generate64(), 16);
         SecretStore::set("app/pin", salt + ":" + QCryptographicHash::hash((salt + a).toUtf8(), QCryptographicHash::Sha256).toHex());
-        pin->setText("REMOVE APP PIN");
+        pin->setText("Remove app PIN");
     });
     auto* wipe = button("Delete all data");
     connect(wipe, &QPushButton::clicked, this, [this] {
@@ -1067,7 +1142,7 @@ Panel* SettingsTab::buildAbout() {
             updStatus->setStyleSheet(QString("color: %1;").arg(acc().name()));
             updStatus->setText(QString("Update available: version %1%2. You have %3.")
                                    .arg(r.version, r.prerelease ? " (test build)" : "", TICKORA_VERSION));
-            installBtn->setText(QString("INSTALL %1").arg(r.version));
+            installBtn->setText(QString("Install %1").arg(r.version));
         }
     };
     connect(&Updater::instance(), &Updater::availableChanged, this, showAvailable);
@@ -1118,24 +1193,11 @@ Panel* SettingsTab::buildAbout() {
     return p;
 }
 
-// Narrow windows: stack the two columns and put the status cards in a 2x2 grid,
-// so the page never needs to scroll sideways.
 void SettingsTab::resizeEvent(QResizeEvent* e) {
     TabBase::resizeEvent(e);
     relayout();
 }
 
-void SettingsTab::relayout() {
-    const bool narrow = width() < 1100;
-    if (narrow == narrow_ || !cols_ || !cards_)
-        return;
-    narrow_ = narrow;
-    cols_->setDirection(narrow ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
-    QWidget* cards[] = {cAi_, cBroker_, cNews_, cKeys_};
-    for (int i = 0; i < 4; ++i) {
-        cards_->removeWidget(cards[i]);
-        cards_->addWidget(cards[i], narrow ? i / 2 : 0, narrow ? i % 2 : i);
-    }
-}
+void SettingsTab::relayout() {}
 
 } // namespace tickora::ui

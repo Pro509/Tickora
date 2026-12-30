@@ -1,4 +1,4 @@
-// Tickora — AGPL-3.0. Shared building blocks for the terminal-style panels.
+// Tickora — AGPL-3.0. Shared building blocks: page frame with toolbar, grouped panels, tables.
 #pragma once
 #include <QColor>
 #include <QFrame>
@@ -11,7 +11,11 @@
 
 namespace tickora::ui {
 
-/// Base for the six pages: lets any page ask the window to switch page.
+namespace kit {
+class Toolbar;
+}
+
+/// Base for the pages: lets any page ask the window to switch page.
 class TabBase : public QWidget {
     Q_OBJECT
   public:
@@ -19,16 +23,28 @@ class TabBase : public QWidget {
   public slots:
     /// Called each time the page is shown.
     virtual void activated() {}
+
+  public:
+    kit::Toolbar* toolbar() const { return toolbar_; }
+    void setToolbar(kit::Toolbar* t);
   signals:
+    void searchRequested(const QString& text);
     void openStockRequested(const QString& symbol);
     void askAiRequested(const QString& question);
     void settingsRequested();
+    void importRequested();
+
+  private:
+    kit::Toolbar* toolbar_ = nullptr;
 };
 
-/// Scrollable page body with the standard 32px margins.
+/// Page frame: toolbar (title, subtitle, search, right-hand controls) over a scrolling body.
+/// Returns the body layout; *headerRight receives the toolbar's right-hand slot.
 QVBoxLayout* pageLayout(QWidget* page, const QString& title, const QString& subtitle, QWidget** headerRight = nullptr);
+/// Same frame without scrolling (pages that manage their own panes).
+QVBoxLayout* pageLayoutFixed(QWidget* page, const QString& title, const QString& subtitle, kit::Toolbar** tb = nullptr);
 
-/// A bordered panel with an orange title bar: "AI ENGINE · PROVIDERS        6 CLOUD · 2 LOCAL".
+/// A rounded card with a title row: "AI engine · providers        6 cloud · 2 local".
 class Panel : public QFrame {
     Q_OBJECT
   public:
