@@ -125,6 +125,13 @@ StockTab::StockTab(QWidget* parent) : TabBase(parent) {
     names->addWidget(name_);
     names->addLayout(metaRow);
     hl->addLayout(names, 1);
+    watch_ = button("Watchlist");
+    watch_->setCheckable(true);
+    auto* ask = prominent("Ask Tickora");
+    ask->setIcon(icon("spark", color(AccentText), 14));
+    hl->addWidget(watch_, 0, Qt::AlignVCenter);
+    hl->addWidget(ask, 0, Qt::AlignVCenter);
+    hl->addSpacing(10);
     auto* px = new QVBoxLayout;
     px->setSpacing(2);
     price_ = new QLabel(QStringLiteral("—"));
@@ -147,6 +154,8 @@ StockTab::StockTab(QWidget* parent) : TabBase(parent) {
     };
     dayRange_ = new RangeBar;
     yearRange_ = new RangeBar;
+    dayRange_->setMinimumWidth(150);
+    yearRange_->setMinimumWidth(150);
     volume_ = new QLabel(QStringLiteral("—"));
     volume_->setStyleSheet("font-weight: 600;");
     volume_->setTextFormat(Qt::RichText);
@@ -164,14 +173,6 @@ StockTab::StockTab(QWidget* parent) : TabBase(parent) {
     facts->setColumnStretch(0, 2);
     facts->setColumnStretch(2, 2);
     facts->setColumnStretch(3, 2);
-    auto* actions = new QHBoxLayout;
-    watch_ = button("Watchlist");
-    watch_->setCheckable(true);
-    auto* ask = prominent("Ask Tickora");
-    ask->setIcon(icon("spark", color(AccentText), 14));
-    actions->addWidget(watch_);
-    actions->addWidget(ask);
-    facts->addLayout(actions, 0, 4, 2, 1, Qt::AlignRight | Qt::AlignVCenter);
     head->body()->addLayout(facts);
     connect(watch_, &QPushButton::clicked, this, [this](bool on) {
         if (on)
@@ -273,12 +274,12 @@ StockTab::StockTab(QWidget* parent) : TabBase(parent) {
     grid->addWidget(finCard_, 2, 0);
 
     peerCard_ = new KCard("Peers");
-    peers_ = table({"Company", "P/E", "1Y", "M. cap", "Price"});
+    peers_ = table({"Company", "P/E", "1Y", "M. cap"});
     peers_->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     peers_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
     peers_->horizontalHeader()->setMinimumSectionSize(60);
     peers_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    for (int c = 1; c < 5; ++c)
+    for (int c = 1; c < 4; ++c)
         peers_->horizontalHeaderItem(c)->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
     connect(peers_, &QTableWidget::cellActivated, this, [this](int r, int) {
         const QString s = peers_->item(r, 0)->data(Qt::UserRole).toString();
@@ -613,7 +614,7 @@ void StockTab::loadFinancials() {
         const bool inr = rc == "INR" || rc.isEmpty();
         const double scale = inr ? 1e7 : 1e6; // ₹ crore, or millions
         for (const auto& p : last) {
-            cats << (quarterly ? QString("Q%1 %2").arg((p.date.month() + 2) / 3).arg(p.date.toString("yy")) : p.date.toString("yyyy"));
+            cats << (quarterly ? p.date.toString("MMM yy") : QString("FY %1").arg(p.date.toString("yy")));
             rev << p.revenue / scale;
             prof << p.profit / scale;
         }
@@ -661,8 +662,6 @@ void StockTab::loadPeers() {
                 peers_->setItem(rows, 2, numCell(y, std::isfinite(y) ? minusSign(fmt::percent(y, 1)) : QStringLiteral("—"), fmt::changeColor(y)));
                 const double mc = o.value("marketCap").toDouble(std::nan(""));
                 peers_->setItem(rows, 3, numCell(mc, moneyCompact(mc, o.value("currency").toString())));
-                const double px = o.value("regularMarketPrice").toDouble(std::nan(""));
-                peers_->setItem(rows, 4, numCell(px, fx(px, 2)));
                 ++rows;
             }
             peers_->setRowCount(rows);
