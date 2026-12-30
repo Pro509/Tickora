@@ -173,7 +173,7 @@ void WelcomeSheet::detect(const QString& id, QLabel* status, QPushButton* use) {
 ImportSheet::ImportSheet(QWidget* parent) : QDialog(parent) {
     setWindowTitle("Import holdings");
     setModal(true);
-    resize(900, 640);
+    resize(980, 740);
     auto* v = new QVBoxLayout(this);
     v->setContentsMargins(24, 20, 24, 18);
     v->setSpacing(14);
@@ -241,14 +241,18 @@ ImportSheet::ImportSheet(QWidget* parent) : QDialog(parent) {
 
     auto* mc = new KCard("Column mapping");
     mapping_ = table({"File column", "Sample", "Maps to", "Status"});
-    mapping_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    mapping_->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    mapping_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    mapping_->setMinimumHeight(5 * (baseFontPx() + 17) + 30);
     mapping_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     mc->body()->addWidget(mapping_);
-    bl->addWidget(mc);
+    bl->addWidget(mc, 1);
 
     auto* pc = new KCard("Preview");
     preview_ = table({"Symbol", "Exch.", "Qty", "Avg price", "Invested", "Match"});
-    preview_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    preview_->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    preview_->horizontalHeader()->setSectionResizeMode(5, QHeaderView::Stretch);
+    preview_->setMinimumHeight(5 * (baseFontPx() + 17) + 30);
     preview_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     pc->body()->addWidget(preview_);
     total_ = label("", "cardSub");
@@ -321,7 +325,7 @@ void ImportSheet::showResult(const CsvImportResult& r, const QString& fileName) 
         mapping_->setItem(c, 2, cell(to.isEmpty() ? QString("Ignore") : to, to.isEmpty() ? color(TextDim) : color(Text)));
         mapping_->setItem(c, 3, cell(to.isEmpty() ? QString("Skipped") : QString("✓ Mapped"), to.isEmpty() ? color(TextDim) : color(Up)));
     }
-    fitTable(mapping_, 8);
+
     preview_->setRowCount(r.holdings.size());
     double inv = 0;
     for (int i = 0; i < r.holdings.size(); ++i) {
@@ -336,7 +340,7 @@ void ImportSheet::showResult(const CsvImportResult& r, const QString& fileName) 
         preview_->setItem(i, 5, cell(known ? QString("✓ %1").arg(h.yahoo) : QString("Name lookup on import"),
                                      known ? color(Up) : color(TextMid)));
     }
-    fitTable(preview_, 10);
+
     total_->setText(QString("<b>%1 holdings</b> · %2 invested%3")
                         .arg(r.holdings.size())
                         .arg(fmt::money(inv, "INR", 0))

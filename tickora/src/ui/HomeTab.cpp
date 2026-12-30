@@ -272,7 +272,9 @@ HomeTab::HomeTab(QWidget* parent) : TabBase(parent) {
     movMode_ = new Segmented({"Gainers", "Losers", "Volume"}, 0);
     mc->addHeaderWidget(movMode_);
     movers_ = table({"Symbol", "LTP", "Chg", "Vol"});
-    movers_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    movers_->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    movers_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    movers_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     movers_->horizontalHeaderItem(3)->setToolTip("Today's volume against the 20-day average");
     mc->body()->addWidget(movers_);
     auto* mnote = label("", "cardSub");

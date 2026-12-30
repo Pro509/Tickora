@@ -79,6 +79,8 @@ QString signedSpan(double v, const QString& text);
 QString pctSpan(double pct, int decimals = 2);
 QString minusSign(const QString& s);
 QString dim(const QString& s);
+/// Large amounts: "₹7.80L Cr", "₹44,120 Cr", "$1.2 B".
+QString bigMoney(double v, const QString& currency);
 
 /// Toolbar over each page: title and subtitle, a centre slot, the ⌘K search field, a right slot.
 class Toolbar : public QWidget {

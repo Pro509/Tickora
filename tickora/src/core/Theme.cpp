@@ -145,7 +145,8 @@ QWidget#panelHead { background: transparent; }
 QLabel#panelTitle, QLabel#cardTitle { font-size: %B%px; font-weight: 600; }
 QLabel#panelMeta, QLabel#cardSub { color: %DIM%; font-size: %BM2%px; }
 QLabel#cardLabel, QLabel#kpiLabel { color: %DIM%; font-size: %BM2%px; font-weight: 500; }
-QLabel#cardValue, QLabel#kpiValue { font-size: %B7%px; font-weight: 600; }
+QLabel#kpiValue { font-size: %B7%px; font-weight: 600; }
+QLabel#cardValue { font-size: %B3%px; font-weight: 600; }
 QLabel#bigValue { font-size: %B13%px; font-weight: 600; }
 QLabel#chip { background: %INPUT%; color: %MID%; border-radius: 6px; padding: 2px 7px; font-size: %BM2%px; font-weight: 500; }
 QLabel#chipAccent { background: %ACCENTBG%; color: %ACCENT%; border-radius: 6px; padding: 2px 7px; font-size: %BM2%px; font-weight: 500; }
@@ -178,7 +179,7 @@ QPushButton#iconBtn:focus { border: 2px solid %ACCENT%; padding: 2px 4px; }
 QFrame#segFrame { background: %INPUT%; border: none; border-radius: 7px; }
 QPushButton#seg { background: transparent; color: %MID%; border-radius: 5px; padding: 2px 9px; min-height: 18px; font-size: %BM1%px; font-weight: 500; }
 QPushButton#seg:hover { color: %TEXT%; }
-QPushButton#seg:checked { background: %FILLON%; color: %TEXT%; font-weight: 600; }
+QPushButton#seg:checked { background: %FILLON%; color: %TEXT%; }
 QPushButton#seg:focus { border: 2px solid %ACCENT%; padding: 0px 7px; }
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QPlainTextEdit, QTextEdit { background: %INPUT%; border: 1px solid transparent; color: %TEXT%; padding: 5px 9px; border-radius: 7px; selection-background-color: %ACCENTSTRONG%; selection-color: %ACCENTTEXT%; }
 QSpinBox:focus, QDoubleSpinBox:focus, QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus, QTextEdit:focus { border: 1px solid %ACCENT%; }
@@ -218,6 +219,7 @@ QProgressBar::chunk { background: %ACCENTSTRONG%; border-radius: 3px; }
         .replace("%BM1%", QString::number(b - 1))
         .replace("%BM2%", QString::number(std::max(11, b - 2)))
         .replace("%B1%", QString::number(b + 1))
+        .replace("%B3%", QString::number(b + 3))
         .replace("%B5%", QString::number(b + 5))
         .replace("%B7%", QString::number(b + 7))
         .replace("%B9%", QString::number(b + 9))

@@ -84,6 +84,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     }
     h->addWidget(stack_, 1);
     setCentralWidget(root);
+    // Nothing shows a focus ring until the keyboard is used.
+    root->setFocusPolicy(Qt::ClickFocus);
+    QTimer::singleShot(0, root, [root] { root->setFocus(); });
 
     connect(settings_, &SettingsTab::configChanged, this, &MainWindow::refreshStatus);
     connect(settings_, &SettingsTab::configChanged, ai_, &AskAiTab::refreshModel);
@@ -241,14 +244,14 @@ void MainWindow::refreshWatchlist() {
             b->setAccessibleName(shortSym(s));
             b->setMinimumHeight(26);
             auto* row = new QHBoxLayout(b);
-            row->setContentsMargins(9, 0, 9, 0);
-            row->setSpacing(6);
+            row->setContentsMargins(8, 0, 8, 0);
+            row->setSpacing(4);
             auto* name = new QLabel(shortSym(s));
             name->setStyleSheet("font-weight: 500; background: transparent;");
             auto* px = new QLabel(QStringLiteral("—"));
             px->setStyleSheet(QString("color: %1; background: transparent;").arg(hex(TextMid)));
             auto* ch = new QLabel;
-            ch->setFixedWidth(54);
+            ch->setFixedWidth(50);
             ch->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
             ch->setTextFormat(Qt::RichText);
             ch->setStyleSheet("background: transparent;");

@@ -18,7 +18,8 @@ using namespace tickora::ui::kit;
 
 static QTableWidget* indexTable() {
     auto* t = table({"Name", "Last", "Change", "%", "1D"});
-    t->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+    t->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    t->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Stretch);
     t->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     for (int c = 1; c < 5; ++c)
         t->horizontalHeaderItem(c)->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);

@@ -38,10 +38,9 @@ QLabel* kv(QGridLayout* g, int row, const QString& k) {
     auto* kl = new QLabel(k);
     kl->setObjectName("kpiLabel");
     auto* v = new QLabel(QStringLiteral("—"));
-    v->setWordWrap(true);
     v->setTextFormat(Qt::RichText);
-    g->addWidget(kl, row, 0, Qt::AlignTop);
-    g->addWidget(v, row, 1);
+    g->addWidget(kl, row, 0, Qt::AlignVCenter);
+    g->addWidget(v, row, 1, Qt::AlignVCenter);
     return v;
 }
 } // namespace
@@ -192,12 +191,12 @@ AskAiTab::AskAiTab(QWidget* parent) : TabBase(parent), assistant_(new Assistant(
     b1->addLayout(g1);
     QVBoxLayout* b2 = nullptr;
     il->addWidget(paneCard(&b2, "Data used"));
-    iData_ = label("", nullptr, true);
+    iData_ = label("", nullptr, false);
     iData_->setTextFormat(Qt::RichText);
     b2->addWidget(iData_);
     QVBoxLayout* b3 = nullptr;
     il->addWidget(paneCard(&b3, "Tools"));
-    iTools_ = label("", nullptr, true);
+    iTools_ = label("", nullptr, false);
     iTools_->setTextFormat(Qt::RichText);
     b3->addWidget(iTools_);
     privacy_ = label("", "cardSub", true);
@@ -300,7 +299,7 @@ void AskAiTab::renderInspector() {
     QStringList names;
     for (const auto& t : Tools::specs())
         names << t.name.toHtmlEscaped();
-    iTools_->setText(names.isEmpty() ? dim("None") : QString("<span style='color:%1'>%2</span>").arg(hex(TextMid), names.join(" · ")));
+    iTools_->setText(names.isEmpty() ? dim("None") : QString("<span style='color:%1'>%2</span>").arg(hex(TextMid), names.join("<br>")));
     auto& s = AppSettings::instance();
     QStringList seen;
     if (s.flag(keys::kSeeHoldings, true))

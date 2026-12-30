@@ -5,6 +5,7 @@
 
 #include <QJsonArray>
 #include <QMap>
+#include <QSet>
 #include <algorithm>
 #include <QPointer>
 #include <QRegularExpression>
@@ -276,33 +277,58 @@ void MarketData::financials(const QString& symbol, bool quarterly, QObject* ctx,
     const QString pre = quarterly ? "quarterly" : "annual";
     QUrl url(kQ2 + "/ws/fundamentals-timeseries/v1/finance/timeseries/" + QUrl::toPercentEncoding(symbol.toUpper()));
     QUrlQuery q;
-    q.addQueryItem("type", pre + "TotalRevenue," + pre + "NetIncome");
+    q.addQueryItem("type", QStringList{pre + "TotalRevenue", pre + "OperatingRevenue", pre + "NetIncome",
+                                       pre + "NetIncomeCommonStockholders"}.join(','));
     q.addQueryItem("period1", QString::number(QDateTime::currentSecsSinceEpoch() - qint64(6) * 365 * 86400));
     q.addQueryItem("period2", QString::number(QDateTime::currentSecsSinceEpoch()));
     url.setQuery(q);
     Http::get(url, {}, ctx, [cb, pre](const HttpReply& r) {
-        QMap<QDate, FinPoint> byDate;
+        // type → date → value; then pick total revenue (else operating revenue) and net income
+        // (else net income to common holders).
+        QHash<QString, QMap<QDate, double>> byType;
+        QMap<QDate, QString> currency;
         for (const auto& v : r.json().value("timeseries").toObject().value("result").toArray()) {
             const auto o = v.toObject();
             const QString type = o.value("meta").toObject().value("type").toArray().first().toString();
             for (const auto& e : o.value(type).toArray()) {
+                if (!e.isObject())
+                    continue;
                 const auto eo = e.toObject();
                 const QDate d = QDate::fromString(eo.value("asOfDate").toString(), Qt::ISODate);
-                const double val = eo.value("reportedValue").toObject().value("raw").toDouble();
-                if (!d.isValid())
+                const auto rv = eo.value("reportedValue").toObject();
+                if (!d.isValid() || !rv.contains("raw"))
                     continue;
-                auto& p = byDate[d];
-                p.date = d;
-                if (type == pre + "TotalRevenue")
-                    p.revenue = val;
-                else
-                    p.profit = val;
+                byType[type].insert(d, rv.value("raw").toDouble());
+                if (!eo.value("currencyCode").toString().isEmpty())
+                    currency.insert(d, eo.value("currencyCode").toString());
             }
         }
+        auto pick = [&](const QString& a, const QString& b, const QDate& d, bool* ok) {
+            for (const QString& t : {a, b})
+                if (byType.value(t).contains(d)) {
+                    *ok = true;
+                    return byType.value(t).value(d);
+                }
+            *ok = false;
+            return 0.0;
+        };
+        QSet<QDate> dates;
+        for (const auto& m : byType)
+            for (auto it = m.begin(); it != m.end(); ++it)
+                dates.insert(it.key());
+        QList<QDate> sorted(dates.begin(), dates.end());
+        std::sort(sorted.begin(), sorted.end());
         QVector<FinPoint> out;
-        for (const auto& p : byDate)
-            if (p.revenue != 0 || p.profit != 0)
+        for (const QDate& d : sorted) {
+            bool okR = false, okP = false;
+            FinPoint p;
+            p.date = d;
+            p.revenue = pick(pre + "TotalRevenue", pre + "OperatingRevenue", d, &okR);
+            p.profit = pick(pre + "NetIncome", pre + "NetIncomeCommonStockholders", d, &okP);
+            p.currency = currency.value(d);
+            if (okR || okP)
                 out << p;
+        }
         cb(out, out.isEmpty() ? (r.ok ? QString("No results published") : r.error) : QString());
     });
 }

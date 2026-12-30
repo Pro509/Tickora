@@ -1,6 +1,7 @@
 // Tickora — AGPL-3.0
 #include "ui/kit/Kit.h"
 
+#include "core/Format.h"
 #include "core/Theme.h"
 
 #include <QAction>
@@ -262,6 +263,21 @@ QString pctSpan(double pct, int decimals) {
     return signedSpan(pct, t);
 }
 
+QString bigMoney(double v, const QString& cur) {
+    if (!std::isfinite(v) || v == 0)
+        return QStringLiteral("—");
+    const double a = std::abs(v);
+    const QString sym = fmt::currencySymbol(cur.isEmpty() ? QString("INR") : cur);
+    const QString sign = v < 0 ? QString(QChar(0x2212)) : QString();
+    if (cur.isEmpty() || cur == "INR") {
+        if (a >= 1e12)
+            return sign + sym + QString::number(a / 1e12, 'f', 2) + "L Cr";
+        if (a >= 1e7)
+            return sign + sym + fmt::number(a / 1e7, 0) + " Cr";
+    }
+    return sign + sym + minusSign(fmt::compact(a));
+}
+
 QString dim(const QString& s) { return QString("<span style='color:%1'>%2</span>").arg(hex(TextDim), s); }
 
 // ── Toolbar ──────────────────────────────────────────────────────────────────
@@ -408,8 +424,6 @@ void CellDelegate::paint(QPainter* p, const QStyleOptionViewItem& o, const QMode
             p->setBrush(theme::color(Accent));
             QRectF fill = track;
             fill.setWidth(track.width() * f);
-            if (h & Qt::AlignRight)
-                fill.moveRight(track.right());
             p->drawRoundedRect(fill, 1.5, 1.5);
         }
     }

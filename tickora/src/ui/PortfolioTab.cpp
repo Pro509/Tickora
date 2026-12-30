@@ -311,8 +311,8 @@ void PortfolioTab::relayout() {
     } else {
         grid_->addWidget(perfCard_, 0, 0);
         grid_->addWidget(allocCard_, 0, 1);
-        grid_->setColumnStretch(0, 2);
-        grid_->setColumnStretch(1, 1);
+        grid_->setColumnStretch(0, 3);
+        grid_->setColumnStretch(1, 2);
     }
     if (table_) {
         table_->setColumnHidden(2, narrow); // Avg cost (the holding's tooltip still shows it)

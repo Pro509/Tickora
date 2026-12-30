@@ -35,11 +35,7 @@ QString fx(double v, int dec = 1) { return std::isfinite(v) ? minusSign(fmt::num
 QString pc(double frac, int dec = 1) {
     return std::isfinite(frac) ? minusSign(QString::number(frac * 100, 'f', dec) + "%") : QStringLiteral("—");
 }
-QString moneyCompact(double v, const QString& cur) {
-    if (!std::isfinite(v) || v == 0)
-        return QStringLiteral("—");
-    return fmt::currencySymbol(cur) + fmt::compact(v);
-}
+QString moneyCompact(double v, const QString& cur) { return bigMoney(v, cur); }
 
 struct StatDef {
     const char* key;
@@ -278,7 +274,9 @@ StockTab::StockTab(QWidget* parent) : TabBase(parent) {
 
     peerCard_ = new KCard("Peers");
     peers_ = table({"Company", "P/E", "1Y", "M. cap", "Price"});
+    peers_->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     peers_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+    peers_->horizontalHeader()->setMinimumSectionSize(60);
     peers_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     for (int c = 1; c < 5; ++c)
         peers_->horizontalHeaderItem(c)->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
@@ -479,8 +477,12 @@ void StockTab::load(const QString& symbol) {
         const double eps = raw(f, "defaultKeyStatistics", "trailingEps");
         const double eg = raw(f, "financialData", "earningsGrowth");
         setStat("EPS (TTM)", std::isfinite(eps) ? fmt::currencySymbol(cur) + fx(eps, 2) +
-                                                      (std::isfinite(eg) ? "&nbsp;" + pctSpan(eg * 100, 1) : QString())
+                                                      (std::isfinite(eg) && eg != 0 ? "&nbsp;" + pctSpan(eg * 100, 1) : QString())
                                                 : QStringLiteral("—"));
+        // Some companies report in another currency than they trade in (Infosys reports in USD):
+        // ratios that mix the two would be wrong, so they are left out.
+        const QString finCur = f.value("financialData").toObject().value("financialCurrency").toString(cur);
+        const bool mixed = !finCur.isEmpty() && !cur.isEmpty() && finCur != cur;
         setStat("ROE", pc(raw(f, "financialData", "returnOnEquity")));
         const double de = raw(f, "financialData", "debtToEquity");
         setStat("Debt / Equity", std::isfinite(de) ? fx(de / 100.0, 2) : QStringLiteral("—"));
@@ -488,8 +490,12 @@ void StockTab::load(const QString& symbol) {
         setStat("Beta", fx(raw(f, "summaryDetail", "beta"), 2));
         setStat("Op. margin", pc(raw(f, "financialData", "operatingMargins")));
         const double fcf = raw(f, "financialData", "freeCashflow");
-        setStat("FCF yield", std::isfinite(fcf) && mcap > 0 ? pc(fcf / mcap) : QStringLiteral("—"));
-        setStat("EV/EBITDA", fx(raw(f, "defaultKeyStatistics", "enterpriseToEbitda")));
+        setStat("FCF yield", std::isfinite(fcf) && mcap > 0 && !mixed ? pc(fcf / mcap) : QStringLiteral("—"));
+        setStat("EV/EBITDA", mixed ? QStringLiteral("—") : fx(raw(f, "defaultKeyStatistics", "enterpriseToEbitda")));
+        if (mixed) {
+            stats_.value("FCF yield")->setToolTip(QString("Reports in %1, trades in %2").arg(finCur, cur));
+            stats_.value("EV/EBITDA")->setToolTip(QString("Reports in %1, trades in %2").arg(finCur, cur));
+        }
         setStat("Payout", pc(raw(f, "summaryDetail", "payoutRatio"), 0));
 
         const double ins = raw(f, "majorHoldersBreakdown", "insidersPercentHeld");
@@ -603,7 +609,9 @@ void StockTab::loadFinancials() {
         const auto last = pts.mid(std::max<int>(0, pts.size() - (quarterly ? 8 : 5)));
         QStringList cats;
         QVector<double> rev, prof;
-        const double scale = currency_ == "INR" || currency_.isEmpty() ? 1e7 : 1e6; // ₹ crore, or millions
+        const QString rc = pts.last().currency.isEmpty() ? currency_ : pts.last().currency; // reporting currency
+        const bool inr = rc == "INR" || rc.isEmpty();
+        const double scale = inr ? 1e7 : 1e6; // ₹ crore, or millions
         for (const auto& p : last) {
             cats << (quarterly ? QString("Q%1 %2").arg((p.date.month() + 2) / 3).arg(p.date.toString("yy")) : p.date.toString("yyyy"));
             rev << p.revenue / scale;
@@ -613,14 +621,15 @@ void StockTab::loadFinancials() {
         const auto& cur = pts.last();
         const int back = quarterly ? 4 : 1;
         const MarketData::FinPoint* prev = pts.size() > back ? &pts[pts.size() - 1 - back] : nullptr;
-        const QString unit = currency_ == "INR" || currency_.isEmpty() ? " Cr" : " M";
+        const QString unit = inr ? " Cr" : " M";
+        const QString csym = fmt::currencySymbol(inr ? QString("INR") : rc);
         auto yoy = [](double now, double then) {
             return then != 0 ? "&nbsp;" + pctSpan((now / std::abs(then) - (then < 0 ? -1 : 1)) * 100, 1) + dim(" YoY") : QString();
         };
-        finRev_->setText(fmt::currencySymbol(currency_.isEmpty() ? "INR" : currency_) + fmt::number(cur.revenue / scale, 0) + unit +
-                         (prev ? yoy(cur.revenue, prev->revenue) : QString()));
-        finProfit_->setText(fmt::currencySymbol(currency_.isEmpty() ? "INR" : currency_) + minusSign(fmt::number(cur.profit / scale, 0)) + unit +
-                            (prev ? yoy(cur.profit, prev->profit) : QString()));
+        finRev_->setText(cur.revenue != 0 ? csym + fmt::number(cur.revenue / scale, 0) + unit + (prev ? yoy(cur.revenue, prev->revenue) : QString())
+                                          : QStringLiteral("—"));
+        finProfit_->setText(csym + minusSign(fmt::number(cur.profit / scale, 0)) + unit + (prev ? yoy(cur.profit, prev->profit) : QString()));
+        finCard_->setSub(inr ? QString("₹ crore") : QString("%1 millions").arg(rc));
         finMargin_->setText(cur.revenue != 0 ? minusSign(QString::number(cur.profit / cur.revenue * 100, 'f', 1) + "%") : QStringLiteral("—"));
     });
 }

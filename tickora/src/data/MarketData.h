@@ -76,6 +76,7 @@ class MarketData : public QObject {
     struct FinPoint {
         QDate date;
         double revenue = 0, profit = 0;
+        QString currency; // the company's reporting currency, e.g. INR or USD
     };
     void financials(const QString& symbol, bool quarterly, QObject* ctx,
                     std::function<void(const QVector<FinPoint>&, const QString& err)> cb);

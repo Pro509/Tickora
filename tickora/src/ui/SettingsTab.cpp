@@ -203,7 +203,7 @@ SettingsTab::SettingsTab(QWidget* parent) : TabBase(parent) {
     nl->addStretch();
     nl->addWidget(kit::chip("Telemetry off"), 0, Qt::AlignLeft);
     nl->addSpacing(4);
-    nl->addWidget(kit::chip("Keys in " + SecretStore::backendName()), 0, Qt::AlignLeft);
+    nl->addWidget(kit::chip(SecretStore::backendName() == "Keychain" ? QString("Keys in Keychain") : QString("Keys in a local file")), 0, Qt::AlignLeft);
     h->addWidget(nav);
     auto* sep = new QFrame;
     sep->setFixedWidth(1);
@@ -541,7 +541,7 @@ void SettingsTab::editProvider(const QString& id) {
     editor_->open(
         "Add provider · " + p.name, has ? "Edit key" : "Step 2 / 3",
         {{"key", "API key", has ? "Saved. Paste a new key to replace it" : "Paste key", QString(), true}},
-        "The key is kept in " + SecretStore::backendName().toLower() + " and sent only to " + p.name + ".", p.keyUrl,
+        "The key is kept in " + SecretStore::backendName() + " and sent only to " + p.name + ".", p.keyUrl,
         [id](const ConnectEditor::Values& v, std::function<void(bool, QString)> done) {
             const QString key = v.value("key");
             Llm::instance().listModels(id, nullptr, [done](bool ok, const QVector<ModelInfo>& m, const QString& err) {
@@ -1099,7 +1099,7 @@ Panel* SettingsTab::buildPrivacy() {
         qApp->quit();
     });
     p->body()->addWidget(hbox({pin, wipe}));
-    p->body()->addWidget(label("Keys are stored in " + SecretStore::backendName().toLower() +
+    p->body()->addWidget(label("Keys are stored in " + SecretStore::backendName() +
                                    ". Tickora has no account, no telemetry and no servers of its own.",
                                "note", true));
     return p;
