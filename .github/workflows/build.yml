@@ -41,15 +41,6 @@ jobs:
               --load-csv tickora/samples/sample-holdings.csv --screenshots "$RUNNER_TEMP/audit-$size"
             cat "$RUNNER_TEMP/audit-$size/audit.txt"
           done
-      - name: Screenshots into the log (base64, for reviewers who cannot download artifacts)
-        if: always()
-        run: |
-          mkdir -p ~/.config/Tickora && printf '[appearance]\ntheme=light\n' >> ~/.config/Tickora/Tickora.ini
-          QT_QPA_PLATFORM=offscreen ./build/Tickora --size 1440x900 \
-            --load-csv tickora/samples/sample-holdings.csv --screenshots "$RUNNER_TEMP/audit-light" || true
-          for f in "$RUNNER_TEMP"/audit-*/*.png; do
-            echo "TICKORA-IMG $(basename "$(dirname "$f")")/$(basename "$f") $(base64 -w0 "$f")"
-          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -91,12 +82,6 @@ jobs:
             QT_QPA_PLATFORM=offscreen ./build/Tickora.app/Contents/MacOS/Tickora --size $size \
               --load-csv tickora/samples/sample-holdings.csv --screenshots "$RUNNER_TEMP/shots/$size"
             cat "$RUNNER_TEMP/shots/$size/audit.txt"
-          done
-      - name: Screenshots into the log (temporary review aid)
-        if: always()
-        run: |
-          for f in "$RUNNER_TEMP"/shots/1440x900/*.png "$RUNNER_TEMP"/shots/1120x720/*.png; do
-            echo "TICKORA-IMG mac-$(basename "$(dirname "$f")")/$(basename "$f") $(base64 -i "$f" | tr -d '\n')"
           done
       - name: Make DMG
         run: |
