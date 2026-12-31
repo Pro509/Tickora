@@ -2,6 +2,7 @@
 #include "ui/Widgets.h"
 
 #include "core/Theme.h"
+#include "ui/kit/Kit.h"
 
 #include <QDateTime>
 #include <QHBoxLayout>
@@ -9,6 +10,11 @@
 #include <QScrollArea>
 
 namespace tickora::ui {
+
+void TabBase::setToolbar(kit::Toolbar* t) {
+    toolbar_ = t;
+    connect(t, &kit::Toolbar::searchSubmitted, this, &TabBase::searchRequested);
+}
 
 Panel::Panel(const QString& title, QWidget* parent) : QFrame(parent) {
     setObjectName("panel");
@@ -18,8 +24,8 @@ Panel::Panel(const QString& title, QWidget* parent) : QFrame(parent) {
     auto* head = new QWidget;
     head->setObjectName("panelHead");
     head_ = new QHBoxLayout(head);
-    head_->setContentsMargins(18, 11, 18, 11);
-    title_ = new QLabel(title.toUpper());
+    head_->setContentsMargins(16, 13, 16, 0);
+    title_ = new QLabel(title);
     title_->setObjectName("panelTitle");
     meta_ = new QLabel;
     meta_->setObjectName("panelMeta");
@@ -31,12 +37,12 @@ Panel::Panel(const QString& title, QWidget* parent) : QFrame(parent) {
     bodyW->setObjectName("panelBody");
     bodyW->setStyleSheet("QWidget#panelBody { background: transparent; }");
     body_ = new QVBoxLayout(bodyW);
-    body_->setContentsMargins(18, 14, 18, 16);
-    body_->setSpacing(12);
+    body_->setContentsMargins(16, 10, 16, 14);
+    body_->setSpacing(10);
     outer->addWidget(bodyW, 1);
 }
 
-void Panel::setTitle(const QString& t) { title_->setText(t.toUpper()); }
+void Panel::setTitle(const QString& t) { title_->setText(t); }
 
 void Panel::setMeta(const QString& text, const QColor& color) {
     meta_->setText(text);
@@ -48,9 +54,9 @@ void Panel::addHeaderWidget(QWidget* w) { head_->addWidget(w); }
 Card::Card(const QString& label, QWidget* parent) : QFrame(parent) {
     setObjectName("panel");
     auto* l = new QVBoxLayout(this);
-    l->setContentsMargins(18, 14, 18, 14);
-    l->setSpacing(6);
-    auto* lab = new QLabel(label.toUpper());
+    l->setContentsMargins(14, 11, 14, 12);
+    l->setSpacing(3);
+    auto* lab = new QLabel(label);
     lab->setObjectName("cardLabel");
     value_ = new QLabel("—");
     value_->setObjectName("cardValue");
@@ -69,41 +75,56 @@ void Card::set(const QString& value, const QColor& color, const QString& sub) {
     sub_->setVisible(!sub.isEmpty());
 }
 
+static kit::Toolbar* addToolbar(QWidget* page, QVBoxLayout* outer, const QString& title, const QString& subtitle) {
+    auto* tb = new kit::Toolbar(title, subtitle);
+    outer->addWidget(tb);
+    if (auto* t = qobject_cast<TabBase*>(page))
+        t->setToolbar(tb);
+    return tb;
+}
+
 QVBoxLayout* pageLayout(QWidget* page, const QString& title, const QString& subtitle, QWidget** headerRight) {
     auto* outer = new QVBoxLayout(page);
     outer->setContentsMargins(0, 0, 0, 0);
+    outer->setSpacing(0);
+    auto* tb = addToolbar(page, outer, title, subtitle);
     auto* scroll = new QScrollArea;
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff); // pages never scroll sideways
     auto* content = new QWidget;
     auto* v = new QVBoxLayout(content);
-    v->setContentsMargins(32, 28, 32, 32);
-    v->setSpacing(20);
-    auto* head = new QHBoxLayout;
-    auto* titles = new QVBoxLayout;
-    titles->setSpacing(6);
-    auto* h1 = new QLabel(title.toUpper());
-    h1->setObjectName("h1");
-    titles->addWidget(h1);
-    if (!subtitle.isEmpty())
-        titles->addWidget(label(subtitle, "sub", true));
-    head->addLayout(titles, 1);
+    v->setContentsMargins(20, 18, 20, 24);
+    v->setSpacing(14);
     auto* right = new QWidget;
     auto* rl = new QHBoxLayout(right);
     rl->setContentsMargins(0, 0, 0, 0);
-    rl->setSpacing(10);
-    head->addWidget(right, 0, Qt::AlignBottom);
+    rl->setSpacing(6);
+    tb->right()->addWidget(right);
     if (headerRight)
         *headerRight = right;
-    v->addLayout(head);
     scroll->setWidget(content);
-    outer->addWidget(scroll);
+    outer->addWidget(scroll, 1);
+    return v;
+}
+
+QVBoxLayout* pageLayoutFixed(QWidget* page, const QString& title, const QString& subtitle, kit::Toolbar** tbOut) {
+    auto* outer = new QVBoxLayout(page);
+    outer->setContentsMargins(0, 0, 0, 0);
+    outer->setSpacing(0);
+    auto* tb = addToolbar(page, outer, title, subtitle);
+    if (tbOut)
+        *tbOut = tb;
+    auto* body = new QWidget;
+    auto* v = new QVBoxLayout(body);
+    v->setContentsMargins(0, 0, 0, 0);
+    v->setSpacing(0);
+    outer->addWidget(body, 1);
     return v;
 }
 
 QPushButton* button(const QString& text, bool accent) {
-    auto* b = new QPushButton(text.toUpper());
+    auto* b = new QPushButton(text);
     b->setCursor(Qt::PointingHandCursor);
     if (accent)
         b->setProperty("accent", true);
@@ -133,10 +154,8 @@ QLabel* statusLabel(const QString& text, const QColor& color) {
 
 QTableWidget* table(const QStringList& headers, bool stretchFirst) {
     auto* t = new QTableWidget(0, headers.size());
-    QStringList up;
-    for (const auto& h : headers)
-        up << h.toUpper();
-    t->setHorizontalHeaderLabels(up);
+    t->setHorizontalHeaderLabels(headers);
+    t->setItemDelegate(new kit::CellDelegate(t));
     t->verticalHeader()->hide();
     t->setShowGrid(false);
     t->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -144,7 +163,7 @@ QTableWidget* table(const QStringList& headers, bool stretchFirst) {
     t->setEditTriggers(QAbstractItemView::NoEditTriggers);
     t->setFocusPolicy(Qt::StrongFocus);
     t->setWordWrap(false);
-    t->verticalHeader()->setDefaultSectionSize(theme::baseFontPx() + 22);
+    t->verticalHeader()->setDefaultSectionSize(theme::baseFontPx() + 17);
     auto* h = t->horizontalHeader();
     h->setHighlightSections(false);
     h->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
@@ -216,12 +235,12 @@ QString ago(const QDateTime& t) {
         return {};
     const qint64 s = t.secsTo(QDateTime::currentDateTime());
     if (s < 60)
-        return "NOW";
+        return "now";
     if (s < 3600)
-        return QString("%1M AGO").arg(s / 60);
+        return QString("%1m ago").arg(s / 60);
     if (s < 86400)
-        return QString("%1H AGO").arg(s / 3600);
-    return QString("%1D AGO").arg(s / 86400);
+        return QString("%1h ago").arg(s / 3600);
+    return QString("%1d ago").arg(s / 86400);
 }
 
 QString dotOn(const QString& s) { return QStringLiteral("● ") + s; }

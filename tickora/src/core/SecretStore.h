@@ -14,7 +14,7 @@ class SecretStore {
     static bool has(const QString& key) { return !get(key).isEmpty(); }
     static bool remove(const QString& key);
     static void removeAll();
-    /// "SYSTEM KEYCHAIN" on macOS, "LOCAL FILE (DEV BUILD)" elsewhere.
+    /// "Keychain" on macOS, "a local file (dev build)" elsewhere.
     static QString backendName();
 
   private:

@@ -41,6 +41,12 @@ jobs:
               --load-csv tickora/samples/sample-holdings.csv --screenshots "$RUNNER_TEMP/audit-$size"
             cat "$RUNNER_TEMP/audit-$size/audit.txt"
           done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-linux
+          path: ${{ runner.temp }}/audit-*
+          if-no-files-found: ignore
 
   macos-dmg:
     runs-on: macos-15   # Apple Silicon

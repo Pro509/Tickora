@@ -11,7 +11,7 @@ namespace tickora::ui {
 
 NewsTab::NewsTab(QWidget* parent) : TabBase(parent) {
     QWidget* right = nullptr;
-    auto* v = pageLayout(this, "News", "Headlines from the feeds you chose in Settings. Double-click one to read it in your browser.", &right);
+    auto* v = pageLayout(this, "News", "Headlines from your feeds", &right);
     auto* refresh = button("Refresh headlines");
     auto* feeds = button("Choose feeds");
     right->layout()->addWidget(feeds);
@@ -20,9 +20,9 @@ NewsTab::NewsTab(QWidget* parent) : TabBase(parent) {
     connect(feeds, &QPushButton::clicked, this, [this] { emit settingsRequested(); });
 
     filter_ = new QComboBox;
-    filter_->addItems({"ALL HEADLINES", "ABOUT MY HOLDINGS", "ABOUT MY WATCHLIST"});
+    filter_->addItems({"All headlines", "About my holdings", "About my watchlist"});
     find_ = new QLineEdit;
-    find_->setPlaceholderText("Filter headlines…");
+    find_->setPlaceholderText("Filter headlines");
     auto* row = new QHBoxLayout;
     row->addWidget(filter_);
     row->addWidget(find_, 1);
@@ -50,7 +50,7 @@ NewsTab::NewsTab(QWidget* parent) : TabBase(parent) {
     preview_->setTextFormat(Qt::RichText);
     preview_->setOpenExternalLinks(true);
     pp->body()->addWidget(preview_);
-    auto* ask = button("Ask AI what this means", true);
+    auto* ask = button("Ask Tickora about this", true);
     pp->body()->addWidget(ask);
     pp->body()->addStretch();
     split->addWidget(pp, 2);
@@ -138,7 +138,7 @@ void NewsTab::render() {
             if (!hit)
                 continue;
         }
-        auto* it = new QListWidgetItem(n.title + "\n" + n.source.toUpper() + " · " + ago(n.published));
+        auto* it = new QListWidgetItem(n.title + "\n" + n.source + " · " + ago(n.published));
         it->setData(Qt::UserRole, i);
         list_->addItem(it);
         ++shown;

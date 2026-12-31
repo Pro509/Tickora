@@ -80,9 +80,9 @@ void SecretStore::removeAll() {
 
 QString SecretStore::backendName() {
 #ifdef Q_OS_MACOS
-    return QStringLiteral("SYSTEM KEYCHAIN");
+    return QStringLiteral("Keychain");
 #else
-    return QStringLiteral("LOCAL FILE (DEV BUILD)");
+    return QStringLiteral("a local file (dev build)");
 #endif
 }
 

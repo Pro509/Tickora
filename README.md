@@ -8,7 +8,9 @@ own API key.
 
 **Tickora only analyses. It never places orders, has no account, and sends no telemetry.**
 
-Five tabs plus Settings: **Home** (F1), **Portfolio** (F2), **Stock** (F3), **News** (F4), **Ask AI** (F5), **Settings** (F9).
+Pages in the sidebar: **Today** (⌘1), **Portfolio** (⌘2), **Markets** (⌘3), **News** (⌘4) and **Ask Tickora** (⌘5),
+plus **Settings** (⌘,). Search any stock or ask a question from the ⌘K field on every page; a stock opens on its own page.
+The watchlist sits under the pages in the sidebar. The old F-keys (F1–F5, F9) still work.
 
 ## Download (macOS, Apple Silicon)
 
@@ -24,7 +26,7 @@ Five tabs plus Settings: **Home** (F1), **Portfolio** (F2), **Stock** (F3), **Ne
 
 Requires macOS 12 or later. Intel Macs are not built yet.
 
-## Set up (Settings, F9)
+## Set up (Settings, ⌘,)
 
 Every connection works the same way: pick it, fill in at most a couple of details, press **Test**
 (you get a plain answer such as *"Works: 42 models available"*), then **Save**. **Remove** deletes the stored key.

@@ -278,6 +278,22 @@ CsvImportResult Portfolio::parseCsv(const QByteArray& data, const QString& sourc
         return res;
     }
     const bool tradebook = cType >= 0 && cDate >= 0;
+    res.header = splitCsvLine(lines[headerIdx], sep);
+    for (auto& h : res.header)
+        h = h.trimmed().remove('"');
+    if (headerIdx + 1 < lines.size())
+        res.sample = splitCsvLine(lines[headerIdx + 1], sep);
+    res.columns.insert("Symbol", cSym);
+    res.columns.insert("Quantity", cQty);
+    if (cAvg >= 0)
+        res.columns.insert("Average price", cAvg);
+    if (cEx >= 0)
+        res.columns.insert("Exchange", cEx);
+    if (tradebook) {
+        res.columns.insert("Side", cType);
+        res.columns.insert("Date", cDate);
+    }
+    res.rows = lines.size() - headerIdx - 1;
     for (int i = headerIdx + 1; i < lines.size(); ++i) {
         const auto f = splitCsvLine(lines[i], sep);
         if (f.size() <= std::max(cSym, cQty))

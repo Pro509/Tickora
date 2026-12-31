@@ -12,7 +12,7 @@ if(APPLE)
   set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "")
 endif()
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Network Charts Concurrent)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Network Concurrent Svg)
 
 set(TICKORA_SOURCES
   src/main.cpp
@@ -25,11 +25,19 @@ set(TICKORA_SOURCES
   src/data/MarketData.cpp
   src/data/News.cpp
   src/data/Portfolio.cpp
+  src/data/Profiles.cpp
+  src/data/Universe.cpp
+  src/analytics/Analytics.cpp
+  src/analytics/History.cpp
   src/brokers/Brokers.cpp
   src/ai/Llm.cpp
   src/ai/Mcp.cpp
   src/ai/Tools.cpp
   src/ui/Widgets.cpp
+  src/ui/kit/Kit.cpp
+  src/ui/kit/Charts.cpp
+  src/ui/markets/MarketsTab.cpp
+  src/ui/setup/SetupSheets.cpp
   src/ui/MainWindow.cpp
   src/ui/HomeTab.cpp
   src/ui/PortfolioTab.cpp
@@ -55,7 +63,7 @@ qt_add_executable(Tickora MACOSX_BUNDLE ${TICKORA_SOURCES})
 target_include_directories(Tickora PRIVATE src)
 set(TICKORA_SOURCE_URL "https://github.com/Pro509/Tickora" CACHE STRING "Where users get the source code (AGPL)")
 target_compile_definitions(Tickora PRIVATE TICKORA_VERSION="${PROJECT_VERSION}" TICKORA_SOURCE_URL="${TICKORA_SOURCE_URL}")
-target_link_libraries(Tickora PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Charts Qt6::Concurrent)
+target_link_libraries(Tickora PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Concurrent Qt6::Svg)
 if(APPLE)
   target_link_libraries(Tickora PRIVATE "-framework Security" "-framework Foundation")
   set_target_properties(Tickora PROPERTIES
@@ -75,7 +83,7 @@ if(TICKORA_BUILD_TESTS)
     qt_add_executable(tickora_tests tests/tst_tickora.cpp
       src/core/Format.cpp src/core/Theme.cpp src/core/Totp.cpp src/data/News.cpp src/data/Portfolio.cpp
       src/ai/Tools.cpp src/ai/Mcp.cpp src/ai/Llm.cpp src/core/Http.cpp src/core/AppSettings.cpp src/core/SecretStore.cpp
-      src/data/MarketData.cpp src/ui/AnswerFormat.cpp src/update/Updater.cpp)
+      src/data/MarketData.cpp src/ui/AnswerFormat.cpp src/update/Updater.cpp src/analytics/Analytics.cpp)
     if(APPLE)
       target_sources(tickora_tests PRIVATE src/core/SecretStore_mac.mm)
       target_link_libraries(tickora_tests PRIVATE "-framework Security" "-framework Foundation")
